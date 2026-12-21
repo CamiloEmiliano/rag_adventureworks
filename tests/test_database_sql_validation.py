@@ -28,6 +28,32 @@ class DatabaseSqlValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_sql_query("SELECT 1; DROP TABLE sales.salesorderheader")
 
+    def test_allows_read_only_query_with_cte_and_approved_functions(self):
+        query = (
+            "WITH recent AS (SELECT customerid FROM sales.salesorderheader) "
+            "SELECT COALESCE(customerid, 0) FROM recent"
+        )
+        self.assertEqual(validate_sql_query(query), query)
+
+    def test_rejects_data_modifying_cte(self):
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            validate_sql_query(
+                "WITH changed AS (DELETE FROM sales.salesorderheader RETURNING salesorderid) "
+                "SELECT * FROM changed"
+            )
+
+    def test_rejects_select_into(self):
+        with self.assertRaisesRegex(ValueError, "read-only"):
+            validate_sql_query("SELECT 1 INTO temporary_result")
+
+    def test_rejects_parser_invalid_statement_with_unicode_confusable(self):
+        with self.assertRaisesRegex(ValueError, "valid PostgreSQL"):
+            validate_sql_query("SELECT name FROM humanresources.department WHERE name ＝ 'Sales'")
+
+    def test_rejects_unapproved_side_effecting_function(self):
+        with self.assertRaisesRegex(ValueError, "function"):
+            validate_sql_query("SELECT pg_sleep(1)")
+
 
 if __name__ == "__main__":
     unittest.main()

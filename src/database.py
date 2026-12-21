@@ -31,6 +31,7 @@ from models import (
     SchemaCatalog,
 )
 from protocols import DatabaseExecutionResult, DatabasePageExecutionResult
+from sql_policy import validate_read_only_sql
 
 if TYPE_CHECKING:
     from protocols import (
@@ -44,11 +45,6 @@ logger = logging.getLogger(__name__)
 
 _connection_pool: psycopg2_pool.ThreadedConnectionPool | None = None
 _connection_pool_lock = Lock()
-
-READ_ONLY_SQL_REGEX = re.compile(
-    r"^\s*(SELECT|WITH)\b",
-    re.IGNORECASE,
-)
 
 RELATION_METADATA_QUERY = """
     SELECT
@@ -277,33 +273,12 @@ CATEGORICAL_SAMPLE_NAME_PARTS = (
 
 
 def validate_sql_query(sql_query: str) -> str:
-    """Ensure the generated SQL is a single, read-only SELECT/WITH statement."""
+    """Ensure the generated SQL is one approved read-only PostgreSQL statement."""
     if not isinstance(sql_query, str) or not sql_query.strip():
         raise ValueError("SQL query must be a non-empty string.")
     if len(sql_query) > DB_MAX_QUERY_LENGTH:
         raise ValueError("SQL query exceeds the maximum permitted length.")
-
-    normalized = " ".join(sql_query.strip().split())
-    if normalized.endswith(";"):
-        normalized = normalized[:-1].rstrip()
-
-    if "--" in normalized or "/*" in normalized or "*/" in normalized:
-        raise ValueError("Only a single SQL statement is allowed.")
-
-    if ";" in normalized:
-        raise ValueError("Only a single SQL statement is allowed.")
-
-    if not READ_ONLY_SQL_REGEX.match(normalized):
-        raise ValueError("Only SELECT/WITH read-only queries are allowed.")
-
-    if re.search(
-        r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|MERGE|REPLACE|UPSERT)\b",
-        normalized,
-        re.IGNORECASE,
-    ):
-        raise ValueError("Dangerous SQL keywords are not permitted.")
-
-    return normalized
+    return validate_read_only_sql(sql_query)
 
 
 def initialize_connection_pool() -> psycopg2_pool.ThreadedConnectionPool:
@@ -773,6 +748,10 @@ def execute_query_page(
         )
         cursor = conn.cursor()
         cursor.execute("SET LOCAL statement_timeout = %s", (int(DB_QUERY_TIMEOUT_MS),))
+        cursor.execute(sql.SQL("EXPLAIN (FORMAT JSON) {}").format(sql.SQL(validated_query)))
+        plan_row = cursor.fetchone()
+        if plan_row is None or not plan_row[0]:
+            raise RuntimeError("PostgreSQL produced no execution plan")
         cursor.execute(
             sql.SQL("SELECT COUNT(*) FROM ({}) AS bounded_query").format(sql.SQL(validated_query))
         )

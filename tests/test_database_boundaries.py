@@ -537,7 +537,7 @@ class DatabaseExecutionTests(unittest.TestCase):
         connection = Mock()
         cursor = Mock()
         cursor.description = [("departmentid",), ("name",)]
-        cursor.fetchone.return_value = (100,)
+        cursor.fetchone.side_effect = [([{"Plan": {}}],), (100,)]
         cursor.fetchmany.return_value = [(25, "Engineering"), (26, "Tool Design")]
         connection.cursor.return_value = cursor
         get_db_connection.return_value = connection
@@ -559,10 +559,13 @@ class DatabaseExecutionTests(unittest.TestCase):
             autocommit=False,
             isolation_level="REPEATABLE READ",
         )
-        self.assertIn("SELECT COUNT(*)", str(cursor.execute.call_args_list[1].args[0]))
-        self.assertIn("OFFSET %s LIMIT %s", str(cursor.execute.call_args_list[2].args[0]))
-        self.assertEqual(cursor.execute.call_args_list[2].args[1], (25, 2))
-        cursor.fetchone.assert_called_once_with()
+        explain_statement = str(cursor.execute.call_args_list[1].args[0])
+        self.assertIn("EXPLAIN (FORMAT JSON)", explain_statement)
+        self.assertNotIn("ANALYZE", explain_statement)
+        self.assertIn("SELECT COUNT(*)", str(cursor.execute.call_args_list[2].args[0]))
+        self.assertIn("OFFSET %s LIMIT %s", str(cursor.execute.call_args_list[3].args[0]))
+        self.assertEqual(cursor.execute.call_args_list[3].args[1], (25, 2))
+        self.assertEqual(cursor.fetchone.call_count, 2)
         cursor.fetchmany.assert_called_once_with(2)
         cursor.fetchall.assert_not_called()
         cursor.close.assert_called_once_with()
@@ -646,7 +649,7 @@ class DatabaseExecutionTests(unittest.TestCase):
         connection = Mock()
         cursor = Mock()
         cursor.description = None
-        cursor.fetchone.return_value = (0,)
+        cursor.fetchone.side_effect = [([{"Plan": {}}],), (0,)]
         connection.cursor.return_value = cursor
         get_db_connection.return_value = connection
 
@@ -680,8 +683,11 @@ class DatabaseExecutionTests(unittest.TestCase):
     @patch("database.logger.warning")
     @patch("database.release_db_connection")
     @patch("database.get_db_connection")
-    def test_execute_query_discards_connection_and_hides_database_error(
-        self, get_db_connection, release_connection, warning
+    def test_execute_query_controls_explain_compilation_failure(
+        self,
+        get_db_connection,
+        release_connection,
+        warning,
     ) -> None:
         connection = Mock()
         cursor = Mock()
@@ -692,6 +698,9 @@ class DatabaseExecutionTests(unittest.TestCase):
         result = database.execute_query("SELECT 1")
 
         self.assertEqual(result, (None, "Database query failed."))
+        self.assertEqual(cursor.execute.call_count, 2)
+        self.assertIn("EXPLAIN", str(cursor.execute.call_args.args[0]))
+        cursor.fetchone.assert_not_called()
         cursor.close.assert_called_once_with()
         release_connection.assert_called_once_with(connection, discard=True)
         warning.assert_called_once_with("Database query execution failed", exc_info=True)

@@ -11,6 +11,7 @@ from retry_policy import (
     SchemaValidationGenerationError,
     SqlGenerationError,
 )
+from sql_policy import validate_read_only_sql
 
 if TYPE_CHECKING:
     from protocols import SchemaSqlValidator, SemanticSqlValidator, SqlGenerationProvider
@@ -170,7 +171,12 @@ def validate_sql_references(
     retrieved_tables: list[SchemaRecord],
     full_catalog_tables: list[SchemaRecord] | None = None,
 ) -> None:
-    """Validate generated SQL references only known tables and columns."""
+    """Validate generated SQL uses approved relations, tables, columns, and CTEs."""
+    allowed_tables, _ = _build_allowed_schema_context(
+        retrieved_tables,
+        full_catalog_tables,
+    )
+    validate_read_only_sql(sql_query, approved_relations=allowed_tables)
     _validate_sql_references_internal(
         sql_query,
         retrieved_tables,

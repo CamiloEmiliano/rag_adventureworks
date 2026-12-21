@@ -5,6 +5,7 @@ uvicorn~=0.30
 pydantic~=2.9
 pydantic-settings~=2.14
 psycopg2-binary~=2.9
+pglast~=7.25
 python-dotenv~=1.0
 numpy~=2.0
 requests~=2.32

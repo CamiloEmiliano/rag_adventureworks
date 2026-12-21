@@ -13,6 +13,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Dependency-safe liveness/readiness endpoints for process, database, Ollama models, schema catalog, and runtime state.
 - A thin FastAPI transport layer backed by an injected analytics query service.
 - Pooled PostgreSQL execution with server-side row caps, pagination, independent total counts, and maximum SQL length.
+- PostgreSQL AST policy validation with explicit function/denial allowlists and a no-`ANALYZE` compilation check before execution.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
 - Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
 - Multi-turn conversational rewrite to resolve follow-up prompts and pronouns.
@@ -42,6 +43,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Data Layer:
   - PostgreSQL
   - psycopg2
+  - pglast
 - LLM + Retrieval:
   - Ollama
   - NumPy (cosine similarity)
@@ -220,7 +222,7 @@ The current Ollama client, embedding functions, `SchemaRetriever`, database harv
 
 `src/retry_policy.py` centralizes the Phase 16 attempt budgets and failure classes. Input rejection and ambiguity never trigger SQL generation; insufficient retrieval abstains; schema/model generation receives one broader-retrieval retry after the initial attempt; generated SQL receives up to three in-call schema-repair attempts; database execution receives one correction pass. Exhausted states return sanitized terminal responses, while unexpected adapter faults still propagate to the gateway's 500 boundary.
 
-`src/database.py` uses a lazy bounded connection pool and closes it with the FastAPI lifespan. `execute_query_page()` runs a separate count query and wraps the original read-only SQL in a server-side `OFFSET`/`LIMIT`, so no successful path calls `fetchall()`. `QueryService` receives at most its configured page size while retaining the true `total_records` value for the existing API response shape. The older `execute_query()` tuple function remains as a capped compatibility facade.
+`src/sql_policy.py` parses generated SQL with PostgreSQL's grammar, requires one read-only `SELECT` tree, rejects comments, mutation/locking clauses, unapproved functions, and uncatalogued relations, and preserves the existing schema/column and semantic checks. `src/database.py` uses a lazy bounded connection pool and closes it with the FastAPI lifespan. Before counting rows, `execute_query_page()` compiles the validated query with `EXPLAIN (FORMAT JSON)` without `ANALYZE`, then wraps the original read-only SQL in server-side count and paged queries. `QueryService` receives at most its configured page size while retaining the true `total_records` value for the existing API response shape. The older `execute_query()` tuple function remains as a capped compatibility facade.
 
 `src/async_runtime.py` offloads synchronous startup, Ollama, embedding/retrieval, and database orchestration work to a bounded thread pool. Admission and execution share one deadline, timed-out or cancelled callers stop waiting without releasing a worker slot early, and shutdown waits for submitted work before the database pool closes. Deadline failures return a sanitized 504 response while unexpected adapter failures retain the 500 boundary.
 
@@ -336,6 +338,7 @@ txt2sql_adventureworks/
 │   │   ├── adventureworks_v1.json
 │   │   └── catalog.py
 │   ├── settings.py
+│   ├── sql_policy.py
 │   └── user_interface.py
 └── tests/
     ├── test_api_gateway_port.py
@@ -345,5 +348,6 @@ txt2sql_adventureworks/
     ├── test_guardrails.py
     ├── test_router_classification.py
     ├── test_router_import.py
+    ├── test_sql_policy.py
     └── test_user_interface_success_handling.py
 ~~~
