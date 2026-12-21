@@ -6,7 +6,6 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, status
-from pydantic import BaseModel, Field
 
 from config import (
     API_AUTH_ENABLED,
@@ -20,6 +19,7 @@ from database import execute_query, harvest_database_schema
 from enrichment import ContextEnrichmentEngine
 from generator import generate_postgres_sql
 from guardrails import InputGuardrailEngine
+from models import QueryPayload, StandardResponse
 from retriever import SchemaRetriever
 from router import QueryRouterEngine
 
@@ -95,20 +95,6 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
-
-
-class QueryPayload(BaseModel):
-    prompt: str = Field(..., min_length=5, max_length=600)
-    session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    history: list[dict[str, str]] | None = Field(default_factory=list)
-
-
-class StandardResponse(BaseModel):
-    query_id: str
-    session_id: str
-    status: str
-    route: str
-    payload: dict
 
 
 @app.post("/api/v1/query", response_model=StandardResponse)

@@ -1465,6 +1465,7 @@ pydantic==2.14.4 \
     #   adventureworks-text2sql-rag (pyproject.toml)
     #   fastapi
     #   ollama
+    #   pydantic-settings
 pydantic-core==2.50.5 \
     --hash=sha256:004c784d4642bd1112a9fa9a022543aa17793fd32004f7e903ee97df2086bad4 \
     --hash=sha256:00598ae680c6e4a17cda01910e49c0da8ce15610505e6c57cec3f15d83daef88 \
@@ -1607,6 +1608,12 @@ pydantic-core==2.50.5 \
     --hash=sha256:fa66340c6d3e08a276803812e7665312dfc75dd24eedfa8e09f18a0f8e3e0e8f \
     --hash=sha256:feb8c87dbc4684777ddafbf37c922d9e2748272ba61e362ebf85db73ebda6234
     # via pydantic
+pydantic-settings==2.16.4 \
+    --hash=sha256:4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75 \
+    --hash=sha256:673acf91cd87e608bdebb9fe45796ba643714357299f9484642d5601b145b508
+    # via
+    #   -c requirements.txt
+    #   adventureworks-text2sql-rag (pyproject.toml)
 pydeck==0.9.4 \
     --hash=sha256:7ad76a43b1377c0a4b75564af054d087d4dfadfafdbbb0d82da7312d04b1b271 \
     --hash=sha256:d9d5501e8aa82616751ff0649b2041dec774a2630c28d3655305f365de9e2895
@@ -1651,6 +1658,7 @@ python-dotenv==1.2.4 \
     # via
     #   -c requirements.txt
     #   adventureworks-text2sql-rag (pyproject.toml)
+    #   pydantic-settings
 python-multipart==0.0.37 \
     --hash=sha256:d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd \
     --hash=sha256:fb853e2f2e160cd6139a296c638bb656ab78c5fd37ae07b73e50801b7d936808
@@ -1948,6 +1956,7 @@ typing-extensions==4.16.0 \
     #   opentelemetry-api
     #   pydantic
     #   pydantic-core
+    #   pydantic-settings
     #   streamlit
     #   typing-inspection
 typing-inspection==0.4.5 \
@@ -1956,6 +1965,7 @@ typing-inspection==0.4.5 \
     # via
     #   fastapi
     #   pydantic
+    #   pydantic-settings
 tzdata==2026.6 \
     --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec \
     --hash=sha256:85d2cd9c09f81f0bb29db27759fc83af4f1e620efb814f8c5bf8b4cc4feece6d

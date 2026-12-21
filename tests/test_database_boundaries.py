@@ -18,6 +18,10 @@ class DatabaseHostConfigurationTests(unittest.TestCase):
         self.assertEqual(config.parse_host_allowlist(None), set())
         self.assertEqual(config.parse_host_allowlist(""), set())
 
+    def test_compatibility_settings_preserve_string_port(self) -> None:
+        self.assertIsInstance(config.DB_PORT, str)
+        self.assertEqual(config.DB_PARAMS["port"], config.DB_PORT)
+
 
 class DatabaseConnectionTests(unittest.TestCase):
     @patch("database.psycopg2.connect")
