@@ -31,6 +31,11 @@ DB_PARAMS = {
 
 API_AUTH_ENABLED = SETTINGS.api_auth_enabled
 APP_API_KEY = SETTINGS.api_key
+API_MAX_HISTORY_TURNS = SETTINGS.api_max_history_turns
+RUNTIME_MAX_CONCURRENCY = SETTINGS.runtime_max_concurrency
+RUNTIME_STARTUP_TIMEOUT_SECONDS = SETTINGS.runtime_startup_timeout_seconds
+RUNTIME_MODEL_TIMEOUT_SECONDS = SETTINGS.runtime_model_timeout_seconds
+RUNTIME_ANALYTICS_TIMEOUT_SECONDS = SETTINGS.runtime_analytics_timeout_seconds
 
 EMBEDDING_MODEL = SETTINGS.embedding_model
 LLM_MODEL = SETTINGS.llm_model

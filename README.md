@@ -9,6 +9,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
+- Bounded async offloading for startup, Ollama, retrieval, enrichment, and database work with request deadlines and concurrency limits.
 - A thin FastAPI transport layer backed by an injected analytics query service.
 - Pooled PostgreSQL execution with server-side row caps, pagination, independent total counts, and maximum SQL length.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
@@ -111,7 +112,12 @@ Expected variables:
 - DB_ALLOWED_HOSTS (extra trusted database host names, comma-separated)
 - APP_API_KEY
 - API_AUTH_ENABLED (default: true)
+- API_MAX_HISTORY_TURNS (default: 6; retains only the newest configured turns)
 - DB_QUERY_TIMEOUT_MS (default: 10000)
+- RUNTIME_MAX_CONCURRENCY (bounded blocking-operation concurrency; default: 4)
+- RUNTIME_STARTUP_TIMEOUT_SECONDS (default: 180)
+- RUNTIME_MODEL_TIMEOUT_SECONDS (default: 120)
+- RUNTIME_ANALYTICS_TIMEOUT_SECONDS (default: 180)
 - DB_POOL_MIN_SIZE and DB_POOL_MAX_SIZE (pooled connection bounds; defaults: 1 and 5)
 - DB_MAX_QUERY_LENGTH (maximum generated SQL length; default: 20000)
 - DB_MAX_RESULT_ROWS (server-side page cap; default: 1000)
@@ -206,6 +212,8 @@ The current Ollama client, embedding functions, `SchemaRetriever`, database harv
 
 `src/database.py` uses a lazy bounded connection pool and closes it with the FastAPI lifespan. `execute_query_page()` runs a separate count query and wraps the original read-only SQL in a server-side `OFFSET`/`LIMIT`, so no successful path calls `fetchall()`. `QueryService` receives at most its configured page size while retaining the true `total_records` value for the existing API response shape. The older `execute_query()` tuple function remains as a capped compatibility facade.
 
+`src/async_runtime.py` offloads synchronous startup, Ollama, embedding/retrieval, and database orchestration work to a bounded thread pool. Admission and execution share one deadline, timed-out or cancelled callers stop waiting without releasing a worker slot early, and shutdown waits for submitted work before the database pool closes. Deadline failures return a sanitized 504 response while unexpected adapter failures retain the 500 boundary.
+
 ~~~bash
 GATEWAY_PORT=8001 python3 src/api_gateway.py
 ~~~
@@ -291,6 +299,7 @@ txt2sql_adventureworks/
 ├── requirements.txt
 ├── src/
 │   ├── api_gateway.py
+│   ├── async_runtime.py
 │   ├── config.py
 │   ├── database.py
 │   ├── embeddings.py

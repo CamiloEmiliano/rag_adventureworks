@@ -1,14 +1,70 @@
 import asyncio
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi.testclient import TestClient
 
 import api_gateway
+from async_runtime import AsyncOperationTimeoutError
 from retry_policy import QueryAmbiguityError
 
 
+class GatewayRuntimeTests(unittest.TestCase):
+    @patch("api_gateway.AsyncRuntime")
+    def test_get_async_runtime_reuses_open_runtime_and_replaces_closed_one(
+        self,
+        async_runtime_class,
+    ) -> None:
+        open_runtime = Mock(is_closed=False)
+        replacement_runtime = Mock(is_closed=False)
+        async_runtime_class.side_effect = [open_runtime, replacement_runtime]
+        previous_runtime = api_gateway.async_runtime
+        api_gateway.async_runtime = None
+        try:
+            self.assertIs(api_gateway.get_async_runtime(), open_runtime)
+            self.assertIs(api_gateway.get_async_runtime(), open_runtime)
+            open_runtime.is_closed = True
+            self.assertIs(api_gateway.get_async_runtime(), replacement_runtime)
+        finally:
+            api_gateway.async_runtime = previous_runtime
+
+        self.assertEqual(async_runtime_class.call_count, 2)
+        async_runtime_class.assert_any_call(max_concurrency=api_gateway.RUNTIME_MAX_CONCURRENCY)
+
+
 class GatewayLifespanTests(unittest.TestCase):
+    @patch("api_gateway.close_connection_pool")
+    @patch("api_gateway.get_async_runtime")
+    def test_lifespan_offloads_runtime_initialization(
+        self,
+        get_async_runtime,
+        close_connection_pool,
+    ) -> None:
+        retriever = Mock()
+        runtime = Mock()
+        runtime.run_blocking = AsyncMock(return_value=retriever)
+        runtime.shutdown = AsyncMock()
+        get_async_runtime.return_value = runtime
+
+        async def exercise_lifespan() -> None:
+            async with api_gateway.lifespan(api_gateway.app):
+                self.assertIs(api_gateway.retriever_instance, retriever)
+
+        previous_retriever = api_gateway.retriever_instance
+        try:
+            asyncio.run(exercise_lifespan())
+        finally:
+            api_gateway.retriever_instance = previous_retriever
+
+        operation = runtime.run_blocking.call_args.args[0]
+        self.assertIs(operation, api_gateway.initialize_runtime_components)
+        self.assertEqual(
+            runtime.run_blocking.call_args.kwargs["timeout_seconds"],
+            api_gateway.RUNTIME_STARTUP_TIMEOUT_SECONDS,
+        )
+        runtime.shutdown.assert_awaited_once_with()
+        close_connection_pool.assert_called_once_with()
+
     @patch("api_gateway.close_connection_pool")
     @patch("api_gateway.SchemaRetriever")
     @patch("api_gateway.get_default_semantic_catalog")
@@ -33,6 +89,30 @@ class GatewayLifespanTests(unittest.TestCase):
         finally:
             api_gateway.retriever_instance = previous_retriever
 
+        close_connection_pool.assert_called_once_with()
+
+    @patch("api_gateway.close_connection_pool")
+    @patch("api_gateway.get_async_runtime")
+    def test_lifespan_closes_pool_after_startup_timeout(
+        self,
+        get_async_runtime,
+        close_connection_pool,
+    ) -> None:
+        runtime = Mock()
+        runtime.run_blocking = AsyncMock(
+            side_effect=AsyncOperationTimeoutError("runtime startup", 0.01)
+        )
+        runtime.shutdown = AsyncMock()
+        get_async_runtime.return_value = runtime
+
+        async def exercise_lifespan() -> None:
+            async with api_gateway.lifespan(api_gateway.app):
+                self.fail("startup should not complete")
+
+        with self.assertRaises(AsyncOperationTimeoutError):
+            asyncio.run(exercise_lifespan())
+
+        runtime.shutdown.assert_awaited_once_with()
         close_connection_pool.assert_called_once_with()
 
     @patch("api_gateway.close_connection_pool")
@@ -113,14 +193,24 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertIn("prompt", response.text)
         self.retriever.retrieve_top_tables.assert_not_called()
 
+    @patch("api_gateway.get_async_runtime")
     @patch("ollama.chat")
     @patch.object(
         api_gateway.QueryRouterEngine,
         "classify_intent",
         return_value=api_gateway.INTENT_GENERAL,
     )
-    def test_general_route_returns_model_response(self, _, ollama_chat) -> None:
-        ollama_chat.return_value = {"message": {"content": "  A local reply.  "}}
+    def test_general_route_returns_model_response(
+        self,
+        _,
+        ollama_chat,
+        get_async_runtime,
+    ) -> None:
+        runtime = Mock()
+        runtime.run_blocking = AsyncMock(
+            return_value={"message": {"content": "  A local reply.  "}}
+        )
+        get_async_runtime.return_value = runtime
 
         response = self.post_query("Hello, how are you?")
 
@@ -129,10 +219,14 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(payload["session_id"], "session-123")
         self.assertEqual(payload["route"], api_gateway.INTENT_GENERAL)
         self.assertEqual(payload["payload"], {"text_response": "A local reply."})
-        ollama_chat.assert_called_once_with(
+        runtime.run_blocking.assert_awaited_once_with(
+            ollama_chat,
             model=api_gateway.LLM_MODEL,
             messages=[{"role": "user", "content": "Hello, how are you?"}],
+            timeout_seconds=api_gateway.RUNTIME_MODEL_TIMEOUT_SECONDS,
+            operation_name="general model chat",
         )
+        ollama_chat.assert_not_called()
         self.retriever.retrieve_top_tables.assert_not_called()
 
     @patch.object(
@@ -188,6 +282,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         )
         generate_sql.assert_not_called()
 
+    @patch("api_gateway.get_async_runtime")
     @patch("api_gateway.QueryService")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -198,6 +293,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self,
         _,
         query_service,
+        get_async_runtime,
     ) -> None:
         expected = api_gateway.StandardResponse(
             query_id="query-123",
@@ -206,7 +302,9 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
             route=api_gateway.INTENT_ANALYTICS,
             payload={"generated_sql": "SELECT 1", "execution_results": [], "total_records": 0},
         )
-        query_service.return_value.process_analytics.return_value = expected
+        runtime = Mock()
+        runtime.run_blocking = AsyncMock(return_value=expected)
+        get_async_runtime.return_value = runtime
 
         response = self.post_query("List recent orders")
 
@@ -221,12 +319,58 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
             service_kwargs["context_enricher"],
             api_gateway.ContextEnrichmentEngine,
         )
-        query_service.return_value.process_analytics.assert_called_once()
-        delegated_request, delegated_query_id = (
-            query_service.return_value.process_analytics.call_args.args
-        )
+        runtime.run_blocking.assert_awaited_once()
+        operation, delegated_request, delegated_query_id = runtime.run_blocking.call_args.args
+        self.assertIs(operation, query_service.return_value.process_analytics)
         self.assertEqual(delegated_request.prompt, "List recent orders")
         self.assertTrue(delegated_query_id)
+
+    @patch("api_gateway.get_async_runtime")
+    @patch.object(
+        api_gateway.QueryRouterEngine,
+        "classify_intent",
+        return_value=api_gateway.INTENT_ANALYTICS,
+    )
+    def test_analytics_runtime_timeout_returns_sanitized_gateway_timeout(
+        self,
+        _,
+        get_async_runtime,
+    ) -> None:
+        runtime = Mock()
+        runtime.run_blocking = AsyncMock(
+            side_effect=AsyncOperationTimeoutError("analytics pipeline", 0.01)
+        )
+        get_async_runtime.return_value = runtime
+
+        response = self.post_query("List recent orders")
+
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json(), {"detail": "Request timed out."})
+
+    @patch("api_gateway.get_async_runtime")
+    @patch("ollama.chat")
+    @patch.object(
+        api_gateway.QueryRouterEngine,
+        "classify_intent",
+        return_value=api_gateway.INTENT_GENERAL,
+    )
+    def test_general_runtime_timeout_returns_sanitized_gateway_timeout(
+        self,
+        _,
+        ollama_chat,
+        get_async_runtime,
+    ) -> None:
+        runtime = Mock()
+        runtime.run_blocking = AsyncMock(
+            side_effect=AsyncOperationTimeoutError("general model chat", 0.01)
+        )
+        get_async_runtime.return_value = runtime
+
+        response = self.post_query("Hello, how are you?")
+
+        self.assertEqual(response.status_code, 504)
+        self.assertEqual(response.json(), {"detail": "Request timed out."})
+        ollama_chat.assert_not_called()
 
     @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")

@@ -4,7 +4,9 @@ import uuid
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from config import API_MAX_HISTORY_TURNS
 
 
 class QueryRoute(StrEnum):
@@ -26,7 +28,18 @@ class QueryPayload(BaseModel):
 
     prompt: str = Field(..., min_length=5, max_length=600)
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    history: list[dict[str, str]] | None = Field(default_factory=list)
+    history: list[dict[str, str]] | None = Field(default_factory=list, max_length=100)
+
+    @field_validator("history")
+    @classmethod
+    def retain_recent_history(
+        cls,
+        value: list[dict[str, str]] | None,
+    ) -> list[dict[str, str]] | None:
+        """Retain only the newest bounded conversation turns."""
+        if value is None:
+            return None
+        return value[-API_MAX_HISTORY_TURNS:]
 
 
 class StandardResponse(BaseModel):

@@ -32,6 +32,11 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(settings.db_max_query_length, 20_000)
         self.assertEqual(settings.db_max_result_rows, 1_000)
         self.assertEqual(settings.db_default_page_size, 25)
+        self.assertEqual(settings.api_max_history_turns, 6)
+        self.assertEqual(settings.runtime_max_concurrency, 4)
+        self.assertEqual(settings.runtime_startup_timeout_seconds, 180.0)
+        self.assertEqual(settings.runtime_model_timeout_seconds, 120.0)
+        self.assertEqual(settings.runtime_analytics_timeout_seconds, 180.0)
         self.assertEqual(settings.db_params["password"], "test-password")
         self.assertEqual(settings.api_key, "test-api-key")
         self.assertNotIn("test-password", repr(settings.postgres_pswd))
@@ -76,6 +81,11 @@ class AppSettingsTests(unittest.TestCase):
             {"db_max_query_length": 0},
             {"db_max_result_rows": 0},
             {"db_default_page_size": 0},
+            {"api_max_history_turns": 0},
+            {"runtime_max_concurrency": 0},
+            {"runtime_startup_timeout_seconds": 0},
+            {"runtime_model_timeout_seconds": 0},
+            {"runtime_analytics_timeout_seconds": 0},
             {"top_k_tables": 0},
         )
 

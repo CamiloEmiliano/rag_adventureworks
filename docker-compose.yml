@@ -85,6 +85,7 @@ services:
       dockerfile: Dockerfile
     command: streamlit run src/user_interface.py --server.port 8501 --server.address 0.0.0.0
     environment:
+      API_MAX_HISTORY_TURNS: ${API_MAX_HISTORY_TURNS:-6}
       APP_API_KEY: ${APP_API_KEY:?Set APP_API_KEY in .env}
       GATEWAY_ALLOWED_HOSTS: gateway
       GATEWAY_URL: http://gateway:8000/api/v1/query

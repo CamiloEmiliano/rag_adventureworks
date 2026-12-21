@@ -42,6 +42,11 @@ class AppSettings(BaseSettings):
 
     api_auth_enabled: bool = True
     app_api_key: SecretStr | None = None
+    api_max_history_turns: int = Field(default=6, ge=1, le=50)
+    runtime_max_concurrency: int = Field(default=4, ge=1, le=32)
+    runtime_startup_timeout_seconds: float = Field(default=180.0, gt=0)
+    runtime_model_timeout_seconds: float = Field(default=120.0, gt=0)
+    runtime_analytics_timeout_seconds: float = Field(default=180.0, gt=0)
 
     embedding_model: str = "nomic-embed-text"
     llm_model: str = "qwen2.5-coder:7b"

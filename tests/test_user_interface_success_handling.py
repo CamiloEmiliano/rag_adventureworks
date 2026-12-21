@@ -6,6 +6,40 @@ import user_interface
 
 
 class UserInterfaceSuccessHandlingTests(unittest.TestCase):
+    def test_get_gateway_history_limit_uses_bounded_default(self):
+        with patch.dict(os.environ, {}, clear=True):
+            limit = user_interface.get_gateway_history_limit()
+
+        self.assertEqual(limit, 6)
+
+    def test_get_gateway_history_limit_rejects_invalid_values(self):
+        invalid_values = ("0", "-2", "invalid")
+
+        for raw_value in invalid_values:
+            with (
+                self.subTest(raw_value=raw_value),
+                patch.dict(
+                    os.environ,
+                    {"API_MAX_HISTORY_TURNS": raw_value},
+                    clear=True,
+                ),
+            ):
+                self.assertEqual(
+                    user_interface.get_gateway_history_limit(),
+                    6 if raw_value == "invalid" else 1,
+                )
+
+    def test_bound_chat_history_retains_only_newest_turns(self):
+        history = [{"role": "user", "content": str(index)} for index in range(10)]
+
+        with patch.dict(os.environ, {"API_MAX_HISTORY_TURNS": "3"}, clear=True):
+            bounded = user_interface.bound_chat_history(history)
+
+        self.assertEqual(
+            [item["content"] for item in bounded],
+            ["7", "8", "9"],
+        )
+
     def test_get_gateway_timeout_uses_defaults(self):
         with patch.dict(os.environ, {}, clear=True):
             timeout = user_interface.get_gateway_timeout()

@@ -3,6 +3,7 @@ import uuid
 
 from pydantic import ValidationError
 
+from config import API_MAX_HISTORY_TURNS
 from models import (
     ChatTurn,
     ColumnMetadata,
@@ -42,6 +43,24 @@ class PublicApiContractTests(unittest.TestCase):
 
         self.assertEqual(payload.history, [])
         uuid.UUID(payload.session_id)
+
+    def test_query_payload_retains_only_recent_history_turns(self) -> None:
+        history = [
+            {"role": "user", "content": str(index)} for index in range(API_MAX_HISTORY_TURNS + 3)
+        ]
+
+        payload = QueryPayload(prompt="List recent orders", history=history)
+
+        self.assertEqual(len(payload.history or []), API_MAX_HISTORY_TURNS)
+        self.assertEqual((payload.history or [])[0]["content"], "3")
+        self.assertEqual((payload.history or [])[-1]["content"], str(len(history) - 1))
+
+    def test_query_payload_rejects_extreme_unbounded_history(self) -> None:
+        with self.assertRaises(ValidationError):
+            QueryPayload(
+                prompt="List recent orders",
+                history=[{"role": "user", "content": str(index)} for index in range(101)],
+            )
 
     def test_public_api_schema_preserves_required_fields_and_constraints(self) -> None:
         query_schema = QueryPayload.model_json_schema()

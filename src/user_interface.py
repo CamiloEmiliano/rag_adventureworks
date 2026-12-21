@@ -13,6 +13,20 @@ def get_gateway_headers() -> dict:
     return {"X-API-Key": api_key}
 
 
+def get_gateway_history_limit() -> int:
+    """Return the bounded number of recent turns sent to the gateway."""
+    raw_limit = os.environ.get("API_MAX_HISTORY_TURNS", "6")
+    try:
+        return max(int(raw_limit), 1)
+    except ValueError:
+        return 6
+
+
+def bound_chat_history(history: list[dict]) -> list[dict]:
+    """Return a bounded copy of the local chat state."""
+    return history[-get_gateway_history_limit() :]
+
+
 def get_gateway_timeout() -> tuple[float, float]:
     """Return connect/read timeout tuple for gateway requests."""
     connect_timeout = float(os.environ.get("GATEWAY_CONNECT_TIMEOUT", "10"))
@@ -140,6 +154,7 @@ def main() -> None:
 
     if user_input := st.chat_input("Ask about departments, sales quotas, or order summaries..."):
         st.session_state.chat_history.append({"role": "user", "content": user_input})
+        st.session_state.chat_history = bound_chat_history(st.session_state.chat_history)
         with st.chat_message("user"):
             st.markdown(user_input)
         with st.chat_message("assistant"):
@@ -148,7 +163,7 @@ def main() -> None:
                     "prompt": user_input,
                     "history": [
                         {"role": m["role"], "content": m["content"]}
-                        for m in st.session_state.chat_history[:-1]
+                        for m in st.session_state.chat_history[:-1][-get_gateway_history_limit() :]
                     ],
                 }
                 if st.session_state.session_id:
@@ -174,11 +189,17 @@ def main() -> None:
                             analytics_result = render_analytics_result(payload_data)
                             history_entry.update(analytics_result)
                         st.session_state.chat_history.append(history_entry)
+                        st.session_state.chat_history = bound_chat_history(
+                            st.session_state.chat_history
+                        )
                     else:
                         error_msg = response.json().get("detail", "Unknown validation block.")
                         st.error(f"Gateway Intercept: {error_msg}")
                         st.session_state.chat_history.append(
                             {"role": "assistant", "content": f"Blocked: {error_msg}"}
+                        )
+                        st.session_state.chat_history = bound_chat_history(
+                            st.session_state.chat_history
                         )
                 except requests.exceptions.ConnectionError:
                     st.error("Gateway Offline: Ensure api_gateway.py is running and reachable.")
@@ -195,6 +216,9 @@ def main() -> None:
                                 "Please retry with a narrower query."
                             ),
                         }
+                    )
+                    st.session_state.chat_history = bound_chat_history(
+                        st.session_state.chat_history
                     )
 
 

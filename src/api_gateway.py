@@ -1,3 +1,4 @@
+import asyncio
 import hmac
 import logging
 import os
@@ -7,12 +8,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, status
 
+from async_runtime import AsyncOperationTimeoutError, AsyncRuntime
 from config import (
     API_AUTH_ENABLED,
     APP_API_KEY,
     INTENT_ANALYTICS,
     INTENT_GENERAL,
     LLM_MODEL,
+    RUNTIME_ANALYTICS_TIMEOUT_SECONDS,
+    RUNTIME_MAX_CONCURRENCY,
+    RUNTIME_MODEL_TIMEOUT_SECONDS,
+    RUNTIME_STARTUP_TIMEOUT_SECONDS,
     TOP_K_TABLES,
 )
 from database import close_connection_pool, execute_query_page, harvest_database_schema
@@ -27,7 +33,16 @@ from router import QueryRouterEngine
 from semantic_layer import get_default_semantic_catalog
 
 retriever_instance: SchemaRetrievalProvider | None = None
+async_runtime: AsyncRuntime | None = None
 logger = logging.getLogger(__name__)
+
+
+def get_async_runtime() -> AsyncRuntime:
+    """Return the process runtime, replacing it after a lifespan shutdown."""
+    global async_runtime
+    if async_runtime is None or async_runtime.is_closed:
+        async_runtime = AsyncRuntime(max_concurrency=RUNTIME_MAX_CONCURRENCY)
+    return async_runtime
 
 
 def verify_api_key(x_api_key: str) -> None:
@@ -75,26 +90,37 @@ def resolve_gateway_host() -> str:
     return configured_host
 
 
+def initialize_runtime_components() -> SchemaRetriever:
+    """Build database and embedding state on a worker thread."""
+    db_catalog = harvest_database_schema()
+    semantic_catalog = get_default_semantic_catalog()
+    return SchemaRetriever(db_catalog, semantic_catalog)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Bootstrap the schema catalog, vector weights, and database pool lifecycle."""
+    """Bootstrap runtime state off-loop and drain worker state on shutdown."""
     global retriever_instance
+    runtime = get_async_runtime()
     try:
         try:
             print("\n=== SYSTEM INITIALIZATION STARTING ===")
             print("Step 1: Discovering schemas dynamically from local PostgreSQL...")
-            db_catalog = harvest_database_schema()
-            semantic_catalog = get_default_semantic_catalog()
-
-            print("Step 2: Activating local Ollama embedding index...")
-            retriever_instance = SchemaRetriever(db_catalog, semantic_catalog)
+            retriever_instance = await runtime.run_blocking(
+                initialize_runtime_components,
+                timeout_seconds=RUNTIME_STARTUP_TIMEOUT_SECONDS,
+                operation_name="runtime startup",
+            )
             print("=== CHANNELS OPERATIONAL AND SAFE ===\n")
         except Exception as exc:
             print(f"\nCRITICAL INITIALIZATION FAILURE: {exc}\n")
             raise exc
         yield
     finally:
-        close_connection_pool()
+        try:
+            await runtime.shutdown()
+        finally:
+            await asyncio.to_thread(close_connection_pool)
 
 
 app = FastAPI(
@@ -128,9 +154,12 @@ async def handle_query_ingress(
         if selected_route == INTENT_GENERAL:
             import ollama
 
-            response = ollama.chat(
+            response = await get_async_runtime().run_blocking(
+                ollama.chat,
                 model=LLM_MODEL,
                 messages=[{"role": "user", "content": request.prompt}],
+                timeout_seconds=RUNTIME_MODEL_TIMEOUT_SECONDS,
+                operation_name="general model chat",
             )
             chat_reply = response["message"]["content"].strip()
             return StandardResponse(
@@ -150,7 +179,19 @@ async def handle_query_ingress(
             base_top_k=TOP_K_TABLES,
             analytics_route=INTENT_ANALYTICS,
         )
-        return query_service.process_analytics(request, query_id)
+        return await get_async_runtime().run_blocking(
+            query_service.process_analytics,
+            request,
+            query_id,
+            timeout_seconds=RUNTIME_ANALYTICS_TIMEOUT_SECONDS,
+            operation_name="analytics pipeline",
+        )
+    except AsyncOperationTimeoutError as exc:
+        logger.warning("Request runtime timeout: %s", exc.operation)
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Request timed out.",
+        ) from exc
     except Exception as exc:
         logger.exception("Unhandled pipeline orchestration fault")
         raise HTTPException(
