@@ -134,12 +134,14 @@ docker compose up --build
 
 The compose file uses `network_mode: host` so the containers can keep using the project’s localhost-only database and gateway restrictions.
 
-5. Seed AdventureWorks if needed.
+5. Create and seed the local AdventureWorks demo database.
 
 ~~~bash
-psql -c "CREATE DATABASE \"AdventureWorks\";"
-psql -d AdventureWorks < install.sql
+psql -U postgres -c 'CREATE DATABASE "AdventureWorks";'
+psql -v ON_ERROR_STOP=1 -U postgres -d AdventureWorks -f db/bootstrap.sql
 ~~~
+
+The bootstrap is repeatable and resets only the demo `person`, `humanresources`, `production`, and `sales` schemas. See [db/README.md](db/README.md) for scope and smoke-test details.
 
 ## Usage
 
@@ -220,6 +222,13 @@ txt2sql_adventureworks/
 ├── Dockerfile
 ├── calc.py
 ├── docker-compose.yml
+├── db/
+│   ├── README.md
+│   ├── bootstrap.sql
+│   ├── init/
+│   │   ├── 001_schema.sql
+│   │   └── 002_seed.sql
+│   └── smoke_test.sql
 ├── generate_project_uml.py
 ├── project_uml.png
 ├── requirements.txt
