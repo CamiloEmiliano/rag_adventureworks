@@ -1,9 +1,13 @@
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from config import TOP_K_TABLES
 from embeddings import calculate_similarity, get_embedding
 from models import SchemaCatalog
+from protocols import SchemaRecord
 from semantic_layer import SemanticCatalog, SemanticValidationReport
+
+if TYPE_CHECKING:
+    from protocols import SchemaRetrievalProvider
 
 
 class SchemaRetriever:
@@ -15,6 +19,7 @@ class SchemaRetriever:
         """Build an embedding index from a typed or legacy schema catalog."""
         self.semantic_catalog = semantic_catalog
         self.semantic_validation: SemanticValidationReport | None = None
+        self.catalog: dict[str, SchemaRecord]
         self.routine_catalog: dict[str, dict[str, Any]] = {}
         if isinstance(db_catalog, SchemaCatalog):
             self.schema_catalog: SchemaCatalog | None = db_catalog
@@ -50,7 +55,11 @@ class SchemaRetriever:
             self.cached_embeddings[table_name] = get_embedding(details["description"])
         print(f"Successfully cached embeddings for {len(self.cached_embeddings)} tables.")
 
-    def retrieve_top_tables(self, user_query: str, top_k: int = TOP_K_TABLES) -> list:
+    def retrieve_top_tables(
+        self,
+        user_query: str,
+        top_k: int = TOP_K_TABLES,
+    ) -> list[SchemaRecord]:
         """
         Compares the user's query vector against the cached schema embeddings
         and returns the top_k most relevant tables.
@@ -66,6 +75,12 @@ class SchemaRetriever:
         scored_tables.sort(key=lambda x: x[0], reverse=True)
         # Return only the top_k matching table dictionaries
         return [table_details for score, table_details in scored_tables[:top_k]]
+
+
+if TYPE_CHECKING:
+
+    def _schema_retrieval_contract(value: SchemaRetriever) -> SchemaRetrievalProvider:
+        return value
 
 
 # Quick verification test to run retriever.py directly

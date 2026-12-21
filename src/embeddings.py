@@ -1,10 +1,16 @@
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
 import numpy as np
 import ollama
 
 from config import EMBEDDING_MODEL
 
+if TYPE_CHECKING:
+    from protocols import EmbeddingProvider, SimilarityProvider
 
-def get_embedding(text: str) -> list:
+
+def get_embedding(text: str) -> list[float]:
     """
     Fetches a 768-dimension vector embedding for the given text
     from your local Ollama engine.
@@ -20,7 +26,10 @@ def get_embedding(text: str) -> list:
         ) from e
 
 
-def calculate_similarity(vector_a: list, vector_b: list) -> float:
+def calculate_similarity(
+    vector_a: Sequence[float],
+    vector_b: Sequence[float],
+) -> float:
     """
     Computes the cosine similarity between two numeric vectors.
     Returns a score between -1.0 and 1.0, where higher is more similar.
@@ -33,6 +42,11 @@ def calculate_similarity(vector_a: list, vector_b: list) -> float:
     if norm_a == 0 or norm_b == 0:
         return 0.0  # Prevent division by zero errors on empty vectors
     return float(dot_product / (norm_a * norm_b))
+
+
+if TYPE_CHECKING:
+    _embedding_provider_contract: EmbeddingProvider = get_embedding
+    _similarity_provider_contract: SimilarityProvider = calculate_similarity
 
 
 # Quick validation routine to run embeddings.py directly

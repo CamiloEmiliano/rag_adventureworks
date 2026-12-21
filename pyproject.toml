@@ -41,6 +41,7 @@ py-modules = [
     "generator",
     "guardrails",
     "models",
+    "protocols",
     "retriever",
     "router",
     "settings",
@@ -73,7 +74,7 @@ select = ["E", "F", "I", "B", "UP"]
 "tests/test_generator_schema_validation.py" = ["E501"]
 
 [tool.coverage.run]
-source = ["api_gateway", "database", "embeddings", "enrichment", "few_shot", "generator", "guardrails", "models", "retriever", "router", "semantic_layer", "settings", "user_interface"]
+source = ["api_gateway", "database", "embeddings", "enrichment", "few_shot", "generator", "guardrails", "models", "protocols", "retriever", "router", "semantic_layer", "settings", "user_interface"]
 branch = true
 
 [tool.coverage.report]
@@ -85,7 +86,7 @@ skip_covered = false
 [tool.mypy]
 python_version = "3.13"
 mypy_path = "src"
-files = ["src"]
+files = ["src", "tests/test_protocols.py"]
 no_site_packages = true
 disable_error_code = ["import-untyped"]
 ignore_missing_imports = true

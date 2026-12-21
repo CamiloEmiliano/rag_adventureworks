@@ -20,11 +20,12 @@ from enrichment import ContextEnrichmentEngine
 from generator import generate_postgres_sql
 from guardrails import InputGuardrailEngine
 from models import QueryPayload, StandardResponse
+from protocols import SchemaRetrievalProvider
 from retriever import SchemaRetriever
 from router import QueryRouterEngine
 from semantic_layer import get_default_semantic_catalog
 
-retriever_instance: SchemaRetriever | None = None
+retriever_instance: SchemaRetrievalProvider | None = None
 logger = logging.getLogger(__name__)
 
 

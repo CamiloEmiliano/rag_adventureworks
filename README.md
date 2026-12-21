@@ -8,6 +8,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
+- Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
 - Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
 - Multi-turn conversational rewrite to resolve follow-up prompts and pronouns.
@@ -187,6 +188,12 @@ Gateway startup validates every semantic relation, column, relationship, metric,
 
 To add new business meaning, create the next semantic version, update the loader's default version only after schema validation passes, and keep prompts and model-client code independent from the catalog format.
 
+### Runtime Adapter Protocols
+
+`src/protocols.py` defines the structural boundaries for chat and embedding model clients, embedding functions, schema harvesting and retrieval, SQL generation, the three SQL-validation stages, and read-only database execution. The protocols mirror the current function and object shapes, so they provide replaceable contracts without adding wrapper layers or changing runtime behavior.
+
+The current Ollama client, embedding functions, `SchemaRetriever`, database harvester/executor, and generator validators are checked as conformers in the protocol tests. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
+
 ~~~bash
 GATEWAY_PORT=8001 python3 src/api_gateway.py
 ~~~
@@ -287,6 +294,7 @@ txt2sql_adventureworks/
 │   ├── guardrails.py
 │   ├── models.py
 │   ├── prompt.txt
+│   ├── protocols.py
 │   ├── retriever.py
 │   ├── router.py
 │   ├── semantic_layer/

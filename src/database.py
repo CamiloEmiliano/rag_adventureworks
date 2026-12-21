@@ -1,7 +1,7 @@
 import logging
 import re
 from collections.abc import Collection
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg2
 from psycopg2 import sql
@@ -19,6 +19,10 @@ from models import (
     RoutineMetadata,
     SchemaCatalog,
 )
+from protocols import DatabaseExecutionResult
+
+if TYPE_CHECKING:
+    from protocols import DatabaseExecutionProvider, ReadOnlySqlValidator, SchemaCatalogProvider
 
 logger = logging.getLogger(__name__)
 
@@ -668,7 +672,7 @@ def harvest_database_schema(
                 conn.close()
 
 
-def execute_query(sql_query: str):
+def execute_query(sql_query: str) -> DatabaseExecutionResult:
     """
     Executes a generated read-only SQL query and returns column headers and results."""
     try:
@@ -698,6 +702,12 @@ def execute_query(sql_query: str):
         if conn:
             conn.close()
         return None, "Database query failed."
+
+
+if TYPE_CHECKING:
+    _read_only_sql_contract: ReadOnlySqlValidator = validate_sql_query
+    _schema_catalog_contract: SchemaCatalogProvider = harvest_database_schema
+    _database_execution_contract: DatabaseExecutionProvider = execute_query
 
 
 # Quick validation routine to run database.py directly

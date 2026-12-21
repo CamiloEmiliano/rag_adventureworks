@@ -1,0 +1,159 @@
+"""Structural runtime boundaries for swappable application adapters."""
+
+from collections.abc import Collection, Mapping, Sequence
+from typing import Any, Protocol, runtime_checkable
+
+from models import SchemaCatalog
+
+type ChatMessage = dict[str, str]
+type SchemaRecord = dict[str, Any]
+type DatabaseRow = tuple[Any, ...]
+type DatabaseColumns = list[str]
+type DatabaseExecutionResult = tuple[DatabaseColumns, list[DatabaseRow]] | tuple[None, str]
+type ChatModelResponse = Mapping[str, Any]
+type EmbeddingModelResponse = Mapping[str, Any]
+
+
+@runtime_checkable
+class ChatModelClient(Protocol):
+    """Model client capable of producing chat completions."""
+
+    def chat(
+        self,
+        *,
+        model: str,
+        messages: list[ChatMessage],
+        options: Mapping[str, Any] | None = None,
+    ) -> ChatModelResponse:
+        """Return a provider response containing a model chat completion."""
+        ...
+
+
+@runtime_checkable
+class EmbeddingModelClient(Protocol):
+    """Model client capable of producing one prompt embedding."""
+
+    def embeddings(self, *, model: str, prompt: str) -> EmbeddingModelResponse:
+        """Return a provider response containing an embedding vector."""
+        ...
+
+
+@runtime_checkable
+class EmbeddingProvider(Protocol):
+    """Application-level text embedding function."""
+
+    def __call__(self, text: str) -> list[float]:
+        """Embed text into a numeric vector."""
+        ...
+
+
+@runtime_checkable
+class SimilarityProvider(Protocol):
+    """Application-level vector similarity function."""
+
+    def __call__(self, vector_a: Sequence[float], vector_b: Sequence[float]) -> float:
+        """Return a normalized similarity score."""
+        ...
+
+
+@runtime_checkable
+class SchemaCatalogProvider(Protocol):
+    """Source of one validated physical database schema snapshot."""
+
+    def __call__(
+        self,
+        *,
+        include_samples: bool = False,
+        max_samples: int = 3,
+        approved_read_only_functions: Collection[str] = (),
+    ) -> SchemaCatalog:
+        """Harvest a typed catalog from the configured database."""
+        ...
+
+
+@runtime_checkable
+class SchemaRetrievalProvider(Protocol):
+    """Searchable schema adapter consumed by SQL generation orchestration."""
+
+    catalog: dict[str, SchemaRecord]
+
+    def retrieve_top_tables(self, user_query: str, top_k: int) -> list[SchemaRecord]:
+        """Return the highest-ranked schema records for a user query."""
+        ...
+
+
+@runtime_checkable
+class SqlGenerationProvider(Protocol):
+    """Model-backed SQL generation function with schema context."""
+
+    def __call__(
+        self,
+        enriched_query: str,
+        retrieved_tables: list[SchemaRecord],
+        full_catalog_tables: list[SchemaRecord] | None = None,
+    ) -> str:
+        """Generate one schema-scoped SQL statement."""
+        ...
+
+
+@runtime_checkable
+class ReadOnlySqlValidator(Protocol):
+    """Validator that normalizes one read-only SQL statement."""
+
+    def __call__(self, sql_query: str) -> str:
+        """Return normalized SQL or raise for unsafe or malformed input."""
+        ...
+
+
+@runtime_checkable
+class SchemaSqlValidator(Protocol):
+    """Validator for table, column, CTE, and alias references."""
+
+    def __call__(
+        self,
+        sql_query: str,
+        retrieved_tables: list[SchemaRecord],
+        full_catalog_tables: list[SchemaRecord] | None = None,
+    ) -> None:
+        """Raise when SQL references schema objects outside the catalog."""
+        ...
+
+
+@runtime_checkable
+class SemanticSqlValidator(Protocol):
+    """Validator for prompt-specific SQL semantics."""
+
+    def __call__(self, enriched_query: str, sql_query: str) -> None:
+        """Raise when SQL violates explicit requirements in the enriched query."""
+        ...
+
+
+@runtime_checkable
+class DatabaseExecutionProvider(Protocol):
+    """Read-only SQL execution boundary with normalized success and failure tuples."""
+
+    def __call__(self, sql_query: str) -> DatabaseExecutionResult:
+        """Execute validated SQL or return a sanitized failure message."""
+        ...
+
+
+__all__ = [
+    "ChatMessage",
+    "ChatModelClient",
+    "ChatModelResponse",
+    "DatabaseColumns",
+    "DatabaseExecutionProvider",
+    "DatabaseExecutionResult",
+    "DatabaseRow",
+    "EmbeddingModelClient",
+    "EmbeddingModelResponse",
+    "EmbeddingProvider",
+    "ReadOnlySqlValidator",
+    "SchemaCatalogProvider",
+    "SchemaRecord",
+    "SchemaRetrievalProvider",
+    "SchemaSqlValidator",
+    "SemanticSqlValidator",
+    "SimilarityProvider",
+    "SqlGenerationProvider",
+]

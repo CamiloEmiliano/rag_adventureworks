@@ -1,8 +1,13 @@
 import re
+from typing import TYPE_CHECKING
 
 import ollama
 
 from config import LLM_MODEL
+from protocols import SchemaRecord
+
+if TYPE_CHECKING:
+    from protocols import SchemaSqlValidator, SemanticSqlValidator, SqlGenerationProvider
 
 TABLE_REF_PATTERN = re.compile(
     r"\b(?:FROM|JOIN)\s+([a-z_][\w]*)\.([a-z_][\w]*)"
@@ -127,8 +132,8 @@ def _build_prompt_semantic_requirements(enriched_query: str) -> str:
 
 
 def _build_allowed_schema_context(
-    retrieved_tables: list,
-    full_catalog_tables: list | None = None,
+    retrieved_tables: list[SchemaRecord],
+    full_catalog_tables: list[SchemaRecord] | None = None,
 ) -> tuple[set, dict]:
     """Build allowed table and column maps from schema context."""
     allowed_tables = set()
@@ -156,8 +161,8 @@ def _build_allowed_schema_context(
 
 def validate_sql_references(
     sql_query: str,
-    retrieved_tables: list,
-    full_catalog_tables: list | None = None,
+    retrieved_tables: list[SchemaRecord],
+    full_catalog_tables: list[SchemaRecord] | None = None,
 ) -> None:
     """Validate generated SQL references only known tables and columns."""
     _validate_sql_references_internal(
@@ -356,8 +361,8 @@ def _extract_cte_output_columns(sql_query: str) -> dict[str, set[str]]:
 
 def _validate_sql_references_internal(
     sql_query: str,
-    retrieved_tables: list,
-    full_catalog_tables: list | None,
+    retrieved_tables: list[SchemaRecord],
+    full_catalog_tables: list[SchemaRecord] | None,
     known_cte_names: set,
 ) -> None:
     """Validate one SQL scope for table and alias correctness."""
@@ -450,8 +455,8 @@ def _validate_sql_references_internal(
 
 def generate_postgres_sql(
     enriched_query: str,
-    retrieved_tables: list,
-    full_catalog_tables: list | None = None,
+    retrieved_tables: list[SchemaRecord],
+    full_catalog_tables: list[SchemaRecord] | None = None,
 ) -> str:
     """
     Assembles the tight context prompt window and forces qwen2.5-coder
@@ -543,6 +548,12 @@ Strict Execution Rules:
         raise RuntimeError("SQL generation exhausted all attempts without a result.")
     except Exception as e:
         raise RuntimeError(f"SQL Generation Failure via Ollama interface: {e}") from e
+
+
+if TYPE_CHECKING:
+    _sql_generation_contract: SqlGenerationProvider = generate_postgres_sql
+    _schema_sql_validation_contract: SchemaSqlValidator = validate_sql_references
+    _semantic_sql_validation_contract: SemanticSqlValidator = validate_sql_semantics
 
 
 # Quick validation routine to run generator.py directly
