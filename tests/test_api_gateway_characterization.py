@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 import api_gateway
 from async_runtime import AsyncOperationTimeoutError
+from models import DependencyHealth
 from retry_policy import QueryAmbiguityError
 
 
@@ -130,6 +131,139 @@ class GatewayLifespanTests(unittest.TestCase):
             asyncio.run(exercise_lifespan())
 
         close_connection_pool.assert_called_once_with()
+
+
+class GatewayHealthTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(api_gateway.app)
+
+    def test_liveness_does_not_consult_dependencies(self) -> None:
+        with (
+            patch("api_gateway.probe_database_dependency") as database_probe,
+            patch("api_gateway.probe_ollama_dependency") as ollama_probe,
+            patch("api_gateway.probe_schema_retriever_dependency") as retriever_probe,
+            patch("api_gateway.probe_async_runtime_dependency") as runtime_probe,
+            patch("api_gateway.get_async_runtime") as get_runtime,
+        ):
+            response = self.client.get("/health/live")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "alive"})
+        database_probe.assert_not_called()
+        ollama_probe.assert_not_called()
+        retriever_probe.assert_not_called()
+        runtime_probe.assert_not_called()
+        get_runtime.assert_not_called()
+
+    @patch("api_gateway.generate_postgres_sql")
+    @patch("api_gateway.execute_query_page")
+    @patch("ollama.chat")
+    @patch("api_gateway.get_async_runtime")
+    def test_readiness_reports_healthy_dependencies_without_generation_or_analytics(
+        self,
+        get_async_runtime,
+        ollama_chat,
+        execute_query_page,
+        generate_postgres_sql,
+    ) -> None:
+        runtime = Mock()
+        runtime.is_closed = False
+        runtime.run_blocking = AsyncMock(
+            side_effect=[
+                DependencyHealth(status="healthy", detail="database reachable"),
+                DependencyHealth(status="healthy", detail="ollama models available"),
+            ]
+        )
+        get_async_runtime.return_value = runtime
+        previous_runtime = api_gateway.async_runtime
+        previous_retriever = api_gateway.retriever_instance
+        api_gateway.async_runtime = runtime
+        api_gateway.retriever_instance = Mock(catalog={"sales.customer": {}})
+        try:
+            response = self.client.get("/health/ready")
+        finally:
+            api_gateway.async_runtime = previous_runtime
+            api_gateway.retriever_instance = previous_retriever
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "ready")
+        self.assertTrue(
+            all(
+                dependency["status"] == "healthy"
+                for dependency in response.json()["dependencies"].values()
+            )
+        )
+        get_async_runtime.assert_not_called()
+        ollama_chat.assert_not_called()
+        generate_postgres_sql.assert_not_called()
+        execute_query_page.assert_not_called()
+
+    @patch("api_gateway.get_async_runtime")
+    def test_readiness_returns_503_when_a_dependency_is_unhealthy(
+        self,
+        get_async_runtime,
+    ) -> None:
+        runtime = Mock()
+        runtime.is_closed = False
+        runtime.run_blocking = AsyncMock(
+            side_effect=[
+                DependencyHealth(status="healthy", detail="database reachable"),
+                DependencyHealth(status="unhealthy", detail="ollama unavailable"),
+            ]
+        )
+        get_async_runtime.return_value = runtime
+        previous_runtime = api_gateway.async_runtime
+        previous_retriever = api_gateway.retriever_instance
+        api_gateway.async_runtime = runtime
+        api_gateway.retriever_instance = Mock(catalog={"sales.customer": {}})
+        try:
+            response = self.client.get("/health/ready")
+        finally:
+            api_gateway.async_runtime = previous_runtime
+            api_gateway.retriever_instance = previous_retriever
+
+        self.assertEqual(response.status_code, 503)
+        payload = response.json()
+        self.assertEqual(payload["status"], "not_ready")
+        self.assertEqual(payload["dependencies"]["ollama"]["status"], "unhealthy")
+
+    @patch("api_gateway.get_async_runtime")
+    def test_readiness_sanitizes_probe_timeout(self, get_async_runtime) -> None:
+        runtime = Mock()
+        runtime.is_closed = False
+        runtime.run_blocking = AsyncMock(
+            side_effect=AsyncOperationTimeoutError("database health check", 0.01)
+        )
+        get_async_runtime.return_value = runtime
+        previous_runtime = api_gateway.async_runtime
+        previous_retriever = api_gateway.retriever_instance
+        api_gateway.async_runtime = runtime
+        api_gateway.retriever_instance = Mock(catalog={"sales.customer": {}})
+        try:
+            response = self.client.get("/health/ready")
+        finally:
+            api_gateway.async_runtime = previous_runtime
+            api_gateway.retriever_instance = previous_retriever
+
+        self.assertEqual(response.status_code, 503)
+        dependencies = response.json()["dependencies"]
+        self.assertEqual(dependencies["database"]["detail"], "health check timed out")
+        self.assertEqual(dependencies["ollama"]["detail"], "health check timed out")
+
+    def test_readiness_reports_uninitialized_runtime_without_probing(self) -> None:
+        previous_runtime = api_gateway.async_runtime
+        previous_retriever = api_gateway.retriever_instance
+        api_gateway.async_runtime = None
+        api_gateway.retriever_instance = None
+        try:
+            response = self.client.get("/health/ready")
+        finally:
+            api_gateway.async_runtime = previous_runtime
+            api_gateway.retriever_instance = previous_retriever
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["status"], "not_ready")
 
 
 class GatewayRequestCharacterizationTests(unittest.TestCase):

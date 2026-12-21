@@ -36,6 +36,7 @@ RUNTIME_MAX_CONCURRENCY = SETTINGS.runtime_max_concurrency
 RUNTIME_STARTUP_TIMEOUT_SECONDS = SETTINGS.runtime_startup_timeout_seconds
 RUNTIME_MODEL_TIMEOUT_SECONDS = SETTINGS.runtime_model_timeout_seconds
 RUNTIME_ANALYTICS_TIMEOUT_SECONDS = SETTINGS.runtime_analytics_timeout_seconds
+RUNTIME_HEALTH_TIMEOUT_SECONDS = SETTINGS.runtime_health_timeout_seconds
 
 EMBEDDING_MODEL = SETTINGS.embedding_model
 LLM_MODEL = SETTINGS.llm_model

@@ -47,6 +47,7 @@ class AppSettings(BaseSettings):
     runtime_startup_timeout_seconds: float = Field(default=180.0, gt=0)
     runtime_model_timeout_seconds: float = Field(default=120.0, gt=0)
     runtime_analytics_timeout_seconds: float = Field(default=180.0, gt=0)
+    runtime_health_timeout_seconds: float = Field(default=3.0, gt=0)
 
     embedding_model: str = "nomic-embed-text"
     llm_model: str = "qwen2.5-coder:7b"

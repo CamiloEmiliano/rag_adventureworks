@@ -1,5 +1,5 @@
 import os
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 import requests
 import streamlit as st
@@ -27,6 +27,15 @@ def bound_chat_history(history: list[dict]) -> list[dict]:
     return history[-get_gateway_history_limit() :]
 
 
+def get_gateway_health_timeout() -> float:
+    """Return the bounded timeout for gateway readiness discovery."""
+    raw_timeout = os.environ.get("GATEWAY_HEALTH_TIMEOUT", "5")
+    try:
+        return max(float(raw_timeout), 0.1)
+    except ValueError:
+        return 5.0
+
+
 def get_gateway_timeout() -> tuple[float, float]:
     """Return connect/read timeout tuple for gateway requests."""
     connect_timeout = float(os.environ.get("GATEWAY_CONNECT_TIMEOUT", "10"))
@@ -52,8 +61,14 @@ def is_allowed_gateway_url(url: str) -> bool:
     )
 
 
+def get_readiness_url(gateway_query_url: str) -> str:
+    """Derive the gateway readiness URL from one configured query endpoint."""
+    parsed = urlparse(gateway_query_url)
+    return urlunparse((parsed.scheme, parsed.netloc, "/health/ready", "", "", ""))
+
+
 def resolve_gateway_url(default_url: str = "http://127.0.0.1:8001/api/v1/query") -> str:
-    """Return the gateway URL that actually accepts a real query request."""
+    """Return a query endpoint whose readiness check reports dependencies ready."""
     env_url = os.environ.get("GATEWAY_URL", "").strip()
     if env_url:
         return env_url
@@ -63,25 +78,17 @@ def resolve_gateway_url(default_url: str = "http://127.0.0.1:8001/api/v1/query")
         candidate_urls.append(f"http://127.0.0.1:{port}/api/v1/query")
         candidate_urls.append(f"http://localhost:{port}/api/v1/query")
 
-    probe_payload = {
-        "prompt": "Who are the employees that were hired last year?",
-        "history": [],
-    }
-
     for candidate in candidate_urls:
         try:
-            response = requests.post(
-                candidate,
-                json=probe_payload,
+            response = requests.get(
+                get_readiness_url(candidate),
                 headers=get_gateway_headers(),
-                timeout=1.0,
+                timeout=get_gateway_health_timeout(),
             )
             if response.status_code != 200:
                 continue
             payload = response.json()
-            if isinstance(payload, dict) and all(
-                key in payload for key in ("query_id", "session_id", "route", "payload")
-            ):
+            if isinstance(payload, dict) and payload.get("status") == "ready":
                 return candidate
         except (requests.RequestException, ValueError):
             continue

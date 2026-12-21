@@ -37,6 +37,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(settings.runtime_startup_timeout_seconds, 180.0)
         self.assertEqual(settings.runtime_model_timeout_seconds, 120.0)
         self.assertEqual(settings.runtime_analytics_timeout_seconds, 180.0)
+        self.assertEqual(settings.runtime_health_timeout_seconds, 3.0)
         self.assertEqual(settings.db_params["password"], "test-password")
         self.assertEqual(settings.api_key, "test-api-key")
         self.assertNotIn("test-password", repr(settings.postgres_pswd))
@@ -86,6 +87,7 @@ class AppSettingsTests(unittest.TestCase):
             {"runtime_startup_timeout_seconds": 0},
             {"runtime_model_timeout_seconds": 0},
             {"runtime_analytics_timeout_seconds": 0},
+            {"runtime_health_timeout_seconds": 0},
             {"top_k_tables": 0},
         )
 

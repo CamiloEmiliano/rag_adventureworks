@@ -70,7 +70,7 @@ services:
     healthcheck:
       test:
         - CMD-SHELL
-        - python -c "import socket; connection = socket.create_connection(('127.0.0.1', 8000), 2); connection.close()"
+        - python -c "from urllib.request import urlopen; response = urlopen('http://127.0.0.1:8000/health/ready', timeout=5); assert response.status == 200"
       interval: 10s
       timeout: 5s
       retries: 18
@@ -88,6 +88,7 @@ services:
       API_MAX_HISTORY_TURNS: ${API_MAX_HISTORY_TURNS:-6}
       APP_API_KEY: ${APP_API_KEY:?Set APP_API_KEY in .env}
       GATEWAY_ALLOWED_HOSTS: gateway
+      GATEWAY_HEALTH_TIMEOUT: ${GATEWAY_HEALTH_TIMEOUT:-5}
       GATEWAY_URL: http://gateway:8000/api/v1/query
     ports:
       - "127.0.0.1:${UI_EXPOSE_PORT:-8501}:8501"

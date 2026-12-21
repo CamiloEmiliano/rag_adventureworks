@@ -10,6 +10,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Retrieval-augmented schema selection with embedding similarity.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
 - Bounded async offloading for startup, Ollama, retrieval, enrichment, and database work with request deadlines and concurrency limits.
+- Dependency-safe liveness/readiness endpoints for process, database, Ollama models, schema catalog, and runtime state.
 - A thin FastAPI transport layer backed by an injected analytics query service.
 - Pooled PostgreSQL execution with server-side row caps, pagination, independent total counts, and maximum SQL length.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
@@ -118,6 +119,8 @@ Expected variables:
 - RUNTIME_STARTUP_TIMEOUT_SECONDS (default: 180)
 - RUNTIME_MODEL_TIMEOUT_SECONDS (default: 120)
 - RUNTIME_ANALYTICS_TIMEOUT_SECONDS (default: 180)
+- RUNTIME_HEALTH_TIMEOUT_SECONDS (dependency probe deadline; default: 3)
+- GATEWAY_HEALTH_TIMEOUT (Streamlit readiness discovery timeout; default: 5)
 - DB_POOL_MIN_SIZE and DB_POOL_MAX_SIZE (pooled connection bounds; defaults: 1 and 5)
 - DB_MAX_QUERY_LENGTH (maximum generated SQL length; default: 20000)
 - DB_MAX_RESULT_ROWS (server-side page cap; default: 1000)
@@ -189,6 +192,13 @@ python3 src/api_gateway.py
 Default endpoint:
 
 - http://127.0.0.1:8000/api/v1/query
+
+Dependency endpoints:
+
+- `GET /health/live` reports process liveness without consulting external systems.
+- `GET /health/ready` checks database, Ollama model availability, schema-retriever state, and runtime state; it returns `503` with sanitized dependency details when not ready.
+
+Health checks never generate SQL or embeddings and never execute analytics queries. The Streamlit client discovers the gateway through readiness GETs rather than a synthetic analytics request.
 
 The port auto-increments if busy; override with GATEWAY_PORT.
 
@@ -313,6 +323,7 @@ txt2sql_adventureworks/
 │   ├── generate_pdf.py
 │   ├── generator.py
 │   ├── guardrails.py
+│   ├── health.py
 │   ├── models.py
 │   ├── prompt.txt
 │   ├── protocols.py

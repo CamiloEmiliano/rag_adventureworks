@@ -52,6 +52,28 @@ class StandardResponse(BaseModel):
     payload: dict
 
 
+class DependencyHealth(BaseModel):
+    """Sanitized readiness result for one application dependency."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    status: Literal["healthy", "unhealthy"]
+    detail: str = Field(min_length=1)
+
+
+class LivenessResponse(BaseModel):
+    """Process-level liveness response independent of external dependencies."""
+
+    status: Literal["alive"] = "alive"
+
+
+class ReadinessResponse(BaseModel):
+    """Aggregated dependency readiness response."""
+
+    status: Literal["ready", "not_ready"]
+    dependencies: dict[str, DependencyHealth]
+
+
 class RelationKind(StrEnum):
     """Supported relational database objects."""
 

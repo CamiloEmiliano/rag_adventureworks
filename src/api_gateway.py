@@ -4,9 +4,10 @@ import logging
 import os
 import socket
 import uuid
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Header, HTTPException, status
+from fastapi import FastAPI, Header, HTTPException, Response, status
 
 from async_runtime import AsyncOperationTimeoutError, AsyncRuntime
 from config import (
@@ -16,6 +17,7 @@ from config import (
     INTENT_GENERAL,
     LLM_MODEL,
     RUNTIME_ANALYTICS_TIMEOUT_SECONDS,
+    RUNTIME_HEALTH_TIMEOUT_SECONDS,
     RUNTIME_MAX_CONCURRENCY,
     RUNTIME_MODEL_TIMEOUT_SECONDS,
     RUNTIME_STARTUP_TIMEOUT_SECONDS,
@@ -25,7 +27,20 @@ from database import close_connection_pool, execute_query_page, harvest_database
 from enrichment import ContextEnrichmentEngine
 from generator import generate_postgres_sql
 from guardrails import InputGuardrailEngine
-from models import QueryPayload, StandardResponse
+from health import (
+    probe_async_runtime_dependency,
+    probe_database_dependency,
+    probe_ollama_dependency,
+    probe_schema_retriever_dependency,
+    unhealthy_dependency,
+)
+from models import (
+    DependencyHealth,
+    LivenessResponse,
+    QueryPayload,
+    ReadinessResponse,
+    StandardResponse,
+)
 from protocols import SchemaRetrievalProvider
 from query_service import QueryService
 from retriever import SchemaRetriever
@@ -128,6 +143,68 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan,
 )
+
+
+@app.get("/health/live", response_model=LivenessResponse)
+async def health_live() -> LivenessResponse:
+    """Return process liveness without consulting external dependencies."""
+    return LivenessResponse()
+
+
+async def run_readiness_probe(
+    runtime: AsyncRuntime,
+    name: str,
+    probe: Callable[[], DependencyHealth],
+) -> DependencyHealth:
+    """Run one blocking dependency probe within the shared runtime deadline."""
+    try:
+        return await runtime.run_blocking(
+            probe,
+            timeout_seconds=RUNTIME_HEALTH_TIMEOUT_SECONDS,
+            operation_name=f"{name} health check",
+        )
+    except AsyncOperationTimeoutError:
+        return unhealthy_dependency("health check timed out")
+    except Exception:
+        logger.warning("%s health check failed", name, exc_info=True)
+        return unhealthy_dependency("health check failed")
+
+
+@app.get("/health/ready", response_model=ReadinessResponse)
+async def health_ready(response: Response) -> ReadinessResponse:
+    """Return sanitized readiness from local state and off-loop dependency probes."""
+    local_runtime = async_runtime
+    dependencies = {
+        "async_runtime": probe_async_runtime_dependency(local_runtime),
+        "schema_retriever": probe_schema_retriever_dependency(retriever_instance),
+    }
+
+    if local_runtime is not None and not local_runtime.is_closed:
+        database_result, ollama_result = await asyncio.gather(
+            run_readiness_probe(local_runtime, "database", probe_database_dependency),
+            run_readiness_probe(local_runtime, "ollama", probe_ollama_dependency),
+        )
+        dependencies.update(
+            {
+                "database": database_result,
+                "ollama": ollama_result,
+            }
+        )
+    else:
+        dependencies.update(
+            {
+                "database": unhealthy_dependency("runtime unavailable for database check"),
+                "ollama": unhealthy_dependency("runtime unavailable for Ollama check"),
+            }
+        )
+
+    ready = all(dependency.status == "healthy" for dependency in dependencies.values())
+    if not ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return ReadinessResponse(
+        status="ready" if ready else "not_ready",
+        dependencies=dependencies,
+    )
 
 
 @app.post("/api/v1/query", response_model=StandardResponse)

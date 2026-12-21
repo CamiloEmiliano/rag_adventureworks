@@ -41,6 +41,7 @@ py-modules = [
     "enrichment",
     "generator",
     "guardrails",
+    "health",
     "models",
     "protocols",
     "query_service",
@@ -77,7 +78,7 @@ select = ["E", "F", "I", "B", "UP"]
 "tests/test_generator_schema_validation.py" = ["E501"]
 
 [tool.coverage.run]
-source = ["api_gateway", "async_runtime", "database", "embeddings", "enrichment", "few_shot", "generator", "guardrails", "models", "protocols", "query_service", "retriever", "retry_policy", "router", "semantic_layer", "settings", "user_interface"]
+source = ["api_gateway", "async_runtime", "database", "embeddings", "enrichment", "few_shot", "generator", "guardrails", "health", "models", "protocols", "query_service", "retriever", "retry_policy", "router", "semantic_layer", "settings", "user_interface"]
 branch = true
 
 [tool.coverage.report]
@@ -89,7 +90,7 @@ skip_covered = false
 [tool.mypy]
 python_version = "3.13"
 mypy_path = "src"
-files = ["src", "tests/test_async_runtime.py", "tests/test_protocols.py", "tests/test_query_service.py", "tests/test_retry_policy.py"]
+files = ["src", "tests/test_async_runtime.py", "tests/test_health.py", "tests/test_protocols.py", "tests/test_query_service.py", "tests/test_retry_policy.py"]
 no_site_packages = true
 disable_error_code = ["import-untyped"]
 ignore_missing_imports = true
