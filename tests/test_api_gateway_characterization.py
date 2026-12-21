@@ -89,6 +89,46 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         )
         self.retriever.retrieve_top_tables.assert_not_called()
 
+    @patch("api_gateway.QueryService")
+    @patch.object(
+        api_gateway.QueryRouterEngine,
+        "classify_intent",
+        return_value=api_gateway.INTENT_ANALYTICS,
+    )
+    def test_analytics_route_delegates_to_query_service(
+        self,
+        _,
+        query_service,
+    ) -> None:
+        expected = api_gateway.StandardResponse(
+            query_id="query-123",
+            session_id="session-123",
+            status="Query executed successfully.",
+            route=api_gateway.INTENT_ANALYTICS,
+            payload={"generated_sql": "SELECT 1", "execution_results": [], "total_records": 0},
+        )
+        query_service.return_value.process_analytics.return_value = expected
+
+        response = self.post_query("List recent orders")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), expected.model_dump())
+        query_service.assert_called_once()
+        service_kwargs = query_service.call_args.kwargs
+        self.assertIs(service_kwargs["schema_retriever"], self.retriever)
+        self.assertIs(service_kwargs["sql_generator"], api_gateway.generate_postgres_sql)
+        self.assertIs(service_kwargs["database_executor"], api_gateway.execute_query)
+        self.assertIsInstance(
+            service_kwargs["context_enricher"],
+            api_gateway.ContextEnrichmentEngine,
+        )
+        query_service.return_value.process_analytics.assert_called_once()
+        delegated_request, delegated_query_id = (
+            query_service.return_value.process_analytics.call_args.args
+        )
+        self.assertEqual(delegated_request.prompt, "List recent orders")
+        self.assertTrue(delegated_query_id)
+
     @patch("api_gateway.execute_query")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(

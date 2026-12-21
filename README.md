@@ -9,6 +9,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
+- A thin FastAPI transport layer backed by an injected analytics query service.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
 - Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
 - Multi-turn conversational rewrite to resolve follow-up prompts and pronouns.
@@ -194,6 +195,8 @@ To add new business meaning, create the next semantic version, update the loader
 
 The current Ollama client, embedding functions, `SchemaRetriever`, database harvester/executor, and generator validators are checked as conformers in the protocol tests. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
 
+`src/query_service.py` owns analytics orchestration: conversational rewriting, business-term enrichment, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`.
+
 ~~~bash
 GATEWAY_PORT=8001 python3 src/api_gateway.py
 ~~~
@@ -295,6 +298,7 @@ txt2sql_adventureworks/
 │   ├── models.py
 │   ├── prompt.txt
 │   ├── protocols.py
+│   ├── query_service.py
 │   ├── retriever.py
 │   ├── router.py
 │   ├── semantic_layer/

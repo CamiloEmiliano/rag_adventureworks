@@ -21,6 +21,7 @@ from generator import generate_postgres_sql
 from guardrails import InputGuardrailEngine
 from models import QueryPayload, StandardResponse
 from protocols import SchemaRetrievalProvider
+from query_service import QueryService
 from retriever import SchemaRetriever
 from router import QueryRouterEngine
 from semantic_layer import get_default_semantic_catalog
@@ -137,123 +138,16 @@ async def handle_query_ingress(
                 payload={"text_response": chat_reply},
             )
 
-        # --- PHASE 4: CONTEXT ENRICHMENT FOR ANALYTICS ---
-        rewritten_query = ContextEnrichmentEngine.rewrite_conversational_query(
-            current_prompt=request.prompt, chat_history=request.history or []
+        # --- PHASE 4: ANALYTICS ORCHESTRATION ---
+        query_service = QueryService(
+            schema_retriever=retriever_instance,
+            sql_generator=generate_postgres_sql,
+            database_executor=execute_query,
+            context_enricher=ContextEnrichmentEngine(),
+            base_top_k=TOP_K_TABLES,
+            analytics_route=INTENT_ANALYTICS,
         )
-        target_query = ContextEnrichmentEngine.normalize_business_terms(rewritten_query)
-        temporal_context = ContextEnrichmentEngine.get_temporal_context()
-        domain_hints = ContextEnrichmentEngine.fetch_domain_guidance_hints(target_query)
-        enriched_prompt = (
-            f"{temporal_context}\n{domain_hints}\nNormalized User Question: {target_query}"
-        )
-
-        # --- PHASE 5: EXECUTION ORCHESTRATION PATHWAYS ---
-        if not retriever_instance:
-            raise RuntimeError("Schema vector retrieval index is offline.")
-
-        # Match tables using vector weights from the enriched query context.
-        base_top_k = max(TOP_K_TABLES, 8)
-        matched_schemas = retriever_instance.retrieve_top_tables(enriched_prompt, top_k=base_top_k)
-
-        # Compile the target question into raw Postgres SQL code.
-        try:
-            compiled_sql = generate_postgres_sql(
-                enriched_prompt,
-                matched_schemas,
-                full_catalog_tables=list(retriever_instance.catalog.values()),
-            )
-        except RuntimeError:
-            # Retry once with a broader schema candidate set in case retrieval was too narrow.
-            retry_top_k = max(base_top_k + 7, 15)
-            expanded_schemas = retriever_instance.retrieve_top_tables(
-                enriched_prompt, top_k=retry_top_k
-            )
-            try:
-                compiled_sql = generate_postgres_sql(
-                    enriched_prompt,
-                    expanded_schemas,
-                    full_catalog_tables=list(retriever_instance.catalog.values()),
-                )
-            except RuntimeError:
-                return StandardResponse(
-                    query_id=query_id,
-                    session_id=request.session_id,
-                    status="SQL Generation Error",
-                    route=INTENT_ANALYTICS,
-                    payload={
-                        "generated_sql": None,
-                        "execution_error": "SQL generation failed.",
-                    },
-                )
-
-        # Execute the query string on the database safely.
-        columns, data_records = execute_query(compiled_sql)
-
-        # Handle runtime database errors (e.g., bad syntax compiled by the model).
-        if columns is None:
-            # Try one self-heal regeneration pass using database error feedback.
-            corrective_prompt = (
-                f"{enriched_prompt}\n"
-                "Previous SQL failed during PostgreSQL compilation/execution. "
-                "The query violated execution constraints or failed database validation. "
-                "Failed SQL:\n"
-                f"{compiled_sql}\n"
-                "Regenerate a corrected SQL query that fixes the error and remains "
-                "within the provided schemas."
-            )
-            try:
-                corrected_sql = generate_postgres_sql(
-                    corrective_prompt,
-                    matched_schemas,
-                    full_catalog_tables=list(retriever_instance.catalog.values()),
-                )
-                retry_columns, retry_records = execute_query(corrected_sql)
-                if retry_columns is not None:
-                    formatted_retry_rows = [
-                        dict(zip(retry_columns, row, strict=True)) for row in retry_records
-                    ]
-                    return StandardResponse(
-                        query_id=query_id,
-                        session_id=request.session_id,
-                        status="Query executed successfully after automatic correction.",
-                        route=INTENT_ANALYTICS,
-                        payload={
-                            "generated_sql": corrected_sql,
-                            "execution_results": formatted_retry_rows[:25],
-                            "total_records": len(formatted_retry_rows),
-                            "auto_corrected": True,
-                        },
-                    )
-                data_records = retry_records
-                compiled_sql = corrected_sql
-            except RuntimeError:
-                pass
-
-            return StandardResponse(
-                query_id=query_id,
-                session_id=request.session_id,
-                status="SQL Execution Error",
-                route=INTENT_ANALYTICS,
-                payload={
-                    "generated_sql": compiled_sql,
-                    "execution_error": "SQL execution failed.",
-                },
-            )
-
-        # Convert list of tuples into clean, key-value dictionaries for UI rendering.
-        formatted_rows = [dict(zip(columns, row, strict=True)) for row in data_records]
-        return StandardResponse(
-            query_id=query_id,
-            session_id=request.session_id,
-            status="Query executed successfully.",
-            route=INTENT_ANALYTICS,
-            payload={
-                "generated_sql": compiled_sql,
-                "execution_results": formatted_rows[:25],
-                "total_records": len(formatted_rows),
-            },
-        )
+        return query_service.process_analytics(request, query_id)
     except Exception as exc:
         logger.exception("Unhandled pipeline orchestration fault")
         raise HTTPException(

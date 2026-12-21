@@ -57,6 +57,31 @@ class SimilarityProvider(Protocol):
 
 
 @runtime_checkable
+class ContextEnrichmentProvider(Protocol):
+    """Transforms conversational prompts into schema-ready analytics context."""
+
+    def rewrite_conversational_query(
+        self,
+        current_prompt: str,
+        chat_history: list[dict[str, str]],
+    ) -> str:
+        """Return a standalone request derived from the current prompt and history."""
+        ...
+
+    def normalize_business_terms(self, query_text: str) -> str:
+        """Normalize accepted business synonyms into canonical analytics terms."""
+        ...
+
+    def get_temporal_context(self) -> str:
+        """Return dataset-aware temporal guidance."""
+        ...
+
+    def fetch_domain_guidance_hints(self, query_text: str) -> str:
+        """Return deterministic domain and relationship guidance."""
+        ...
+
+
+@runtime_checkable
 class SchemaCatalogProvider(Protocol):
     """Source of one validated physical database schema snapshot."""
 
@@ -141,6 +166,7 @@ __all__ = [
     "ChatMessage",
     "ChatModelClient",
     "ChatModelResponse",
+    "ContextEnrichmentProvider",
     "DatabaseColumns",
     "DatabaseExecutionProvider",
     "DatabaseExecutionResult",

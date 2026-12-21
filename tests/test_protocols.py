@@ -6,9 +6,11 @@ import ollama
 import database
 import embeddings
 import generator
+from enrichment import ContextEnrichmentEngine
 from models import SchemaCatalog
 from protocols import (
     ChatModelClient,
+    ContextEnrichmentProvider,
     DatabaseExecutionProvider,
     EmbeddingModelClient,
     EmbeddingProvider,
@@ -102,6 +104,11 @@ class ProtocolRuntimeContractTests(unittest.TestCase):
 
         self.assertIsInstance(provider, SchemaRetrievalProvider)
         self.assertEqual(len(provider.retrieve_top_tables("customer", 1)), 1)
+
+    def test_current_context_enricher_satisfies_protocol(self) -> None:
+        provider: ContextEnrichmentProvider = ContextEnrichmentEngine()
+
+        self.assertIsInstance(provider, ContextEnrichmentProvider)
 
     def test_current_catalog_and_sql_callables_satisfy_protocols(self) -> None:
         catalog_provider: SchemaCatalogProvider = database.harvest_database_schema
