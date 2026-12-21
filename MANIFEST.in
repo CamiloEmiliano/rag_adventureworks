@@ -1,0 +1,3 @@
+include Makefile
+include requirements.lock.txt
+include requirements-dev.lock.txt

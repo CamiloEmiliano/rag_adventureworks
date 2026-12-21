@@ -46,7 +46,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 
 ## Prerequisites
 
-- Python 3.10 or newer.
+- Python 3.13 or newer.
 - PostgreSQL running locally with an AdventureWorks database.
 - Ollama installed and running locally.
 - Ollama models pulled:
@@ -72,10 +72,20 @@ python3 -m venv .venv
 source .venv/bin/activate
 ~~~
 
-3. Install dependencies from requirements.
+3. Install the locked dependencies and the local project.
+
+Runtime-only installation:
 
 ~~~bash
-pip install -r requirements.txt
+python -m pip install --require-hashes -r requirements.lock.txt
+python -m pip install --no-deps -e .
+~~~
+
+Development installation, including tests, linting, typing, build, audit, and documentation tools:
+
+~~~bash
+python -m pip install --require-hashes -r requirements-dev.lock.txt
+python -m pip install --no-deps -e .
 ~~~
 
 4. Configure environment variables.
@@ -165,23 +175,30 @@ Optional UI runtime variables:
 - GATEWAY_CONNECT_TIMEOUT (default: 10)
 - GATEWAY_READ_TIMEOUT (default: 180)
 
-### Run tests locally
+### Development Quality Commands
 
-The tests are unittest-based.
+Use the project `Makefile` from the repository root:
 
 ~~~bash
-PYTHONPATH=src python3 -m unittest discover -s tests
+make test
+make coverage
+make lint
+make format-check
+make typecheck
+make build
+make audit
 ~~~
 
-If needed, run a focused subset:
+Regenerate both hashed dependency lock files after changing dependencies:
 
 ~~~bash
-PYTHONPATH=src python3 -m unittest -q \
-  tests.test_database_sql_validation \
-  tests.test_enrichment_normalization \
-  tests.test_guardrails \
-  tests.test_router_classification \
-  tests.test_user_interface_success_handling
+make lock
+~~~
+
+The combined target runs the complete quality suite. Current lint and typing findings are addressed in the next implementation phase.
+
+~~~bash
+make quality
 ~~~
 
 ### Optional documentation utilities
