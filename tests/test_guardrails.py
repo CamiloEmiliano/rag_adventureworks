@@ -1,17 +1,6 @@
-import importlib.util
-import sys
 import unittest
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-MODULE_PATH = ROOT / "txt2sql" / "adventure-works-postgres" / "guardrails.py"
-
-spec = importlib.util.spec_from_file_location("guardrails", MODULE_PATH)
-if spec is None or spec.loader is None:
-    raise ImportError(f"Unable to load guardrails module from {MODULE_PATH}")
-
-guardrails = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(guardrails)
+import guardrails
 
 
 class GuardrailTests(unittest.TestCase):

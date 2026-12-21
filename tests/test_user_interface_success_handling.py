@@ -1,11 +1,6 @@
-import sys
-import unittest
-from pathlib import Path
-from unittest.mock import Mock, patch
 import os
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "txt2sql" / "adventure-works-postgres"))
+import unittest
+from unittest.mock import Mock, patch
 
 import user_interface
 

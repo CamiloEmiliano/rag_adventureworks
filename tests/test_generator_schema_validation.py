@@ -1,26 +1,6 @@
-import os
-import sys
 import unittest
-import importlib.util
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-MODULE_DIR = ROOT / "txt2sql" / "adventure-works-postgres"
-GENERATOR_PATH = MODULE_DIR / "generator.py"
-sys.path.insert(0, str(MODULE_DIR))
-
-os.environ.setdefault("POSTGRES_PWD", "test")
-os.environ.setdefault("POSTGRES_HOST", "127.0.0.1")
-os.environ.setdefault("POSTGRES_PORT", "5432")
-os.environ.setdefault("POSTGRES_DB", "Adventureworks")
-os.environ.setdefault("POSTGRES_USER", "postgres")
-
-spec = importlib.util.spec_from_file_location("generator", GENERATOR_PATH)
-if spec is None or spec.loader is None:
-    raise ImportError(f"Unable to load generator module from {GENERATOR_PATH}")
-generator = importlib.util.module_from_spec(spec)
-sys.modules["generator"] = generator
-spec.loader.exec_module(generator)
+import generator
 
 
 class GeneratorSchemaValidationTests(unittest.TestCase):

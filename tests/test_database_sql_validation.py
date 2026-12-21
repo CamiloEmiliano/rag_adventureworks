@@ -1,9 +1,4 @@
-import sys
-from pathlib import Path
 import unittest
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "txt2sql" / "adventure-works-postgres"))
 
 from database import validate_sql_query
 
