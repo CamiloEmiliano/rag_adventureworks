@@ -1,13 +1,22 @@
-from typing import Tuple
 import re
 import unicodedata
-import sys
 
 # Non-permissive DDL/DML keywords to guarantee read-only analytical execution
 MUTATION_KEYWORDS = {
-    "drop", "delete", "update", "insert", "truncate", "alter",
-    "create", "grant", "revoke", "replace", "merge", "upsert",
-    "shutdown", "restart"
+    "drop",
+    "delete",
+    "update",
+    "insert",
+    "truncate",
+    "alter",
+    "create",
+    "grant",
+    "revoke",
+    "replace",
+    "merge",
+    "upsert",
+    "shutdown",
+    "restart",
 }
 
 # Advanced prompt injection heuristics (system prompt bypass detection)
@@ -46,7 +55,7 @@ class InputGuardrailEngine:
         return re.sub(r"\s+", " ", cleaned).strip()
 
     @classmethod
-    def verify_request_safety(cls, raw_prompt: str) -> Tuple[bool, str]:
+    def verify_request_safety(cls, raw_prompt: str) -> tuple[bool, str]:
         """
         Runs multi-tier deterministic validation sweeps over raw user inputs.
         Returns:
@@ -75,7 +84,11 @@ class InputGuardrailEngine:
             and bool(SQL_PUNCTUATION_REGEX.search(clean_prompt))
         )
         if looks_like_sql:
-            return False, "Security Block: Input appears to contain executable SQL or database command payloads."
+            return (
+                False,
+                "Security Block: Input appears to contain executable SQL or "
+                "database command payloads.",
+            )
 
         # 4. Prompt Jailbreak Pattern Verification
         for pattern in JAILBREAK_REGEXES:

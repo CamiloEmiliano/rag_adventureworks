@@ -1,7 +1,7 @@
 import os
+
 import requests
 import streamlit as st
-import sys
 
 
 def get_gateway_headers() -> dict:
@@ -10,6 +10,7 @@ def get_gateway_headers() -> dict:
     if not api_key:
         return {}
     return {"X-API-Key": api_key}
+
 
 def get_gateway_timeout() -> tuple[float, float]:
     """Return connect/read timeout tuple for gateway requests."""
@@ -69,8 +70,7 @@ def render_analytics_result(payload_data: dict) -> dict:
     execution_results = payload_data.get("execution_results", [])
     total_records = payload_data.get("total_records", len(execution_results))
     st.markdown(
-        "**Query Route Verified:** "
-        f"Extracted {total_records} rows from the database catalog."
+        f"**Query Route Verified:** Extracted {total_records} rows from the database catalog."
     )
     st.code(generated_sql, language="sql")
     if execution_results:
@@ -164,9 +164,7 @@ def main() -> None:
                             {"role": "assistant", "content": f"Blocked: {error_msg}"}
                         )
                 except requests.exceptions.ConnectionError:
-                    st.error(
-                        "Gateway Offline: Ensure api_gateway.py is running and reachable."
-                    )
+                    st.error("Gateway Offline: Ensure api_gateway.py is running and reachable.")
                 except requests.exceptions.ReadTimeout:
                     st.error(
                         "Gateway timeout: query is taking too long. "

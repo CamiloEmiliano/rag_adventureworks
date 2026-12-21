@@ -9,9 +9,9 @@ from __future__ import annotations
 import ast
 import shutil
 import sys
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Set, Tuple
 
 try:
     from graphviz import Digraph
@@ -34,9 +34,9 @@ class ClassInfo:
     module: str
     file_path: Path
     is_test_class: bool
-    bases: List[str] = field(default_factory=list)
-    attributes: List[str] = field(default_factory=list)
-    methods: List[str] = field(default_factory=list)
+    bases: list[str] = field(default_factory=list)
+    attributes: list[str] = field(default_factory=list)
+    methods: list[str] = field(default_factory=list)
 
 
 def is_skipped(path: Path) -> bool:
@@ -74,12 +74,12 @@ def dotted_name(node: ast.AST | None) -> str:
     return ""
 
 
-def names_from_annotation(node: ast.AST | None) -> Set[str]:
+def names_from_annotation(node: ast.AST | None) -> set[str]:
     """Extract candidate type names from an annotation AST subtree."""
     if node is None:
         return set()
 
-    names: Set[str] = set()
+    names: set[str] = set()
     for child in ast.walk(node):
         if isinstance(child, ast.Name):
             names.add(child.id)
@@ -93,15 +93,13 @@ def names_from_annotation(node: ast.AST | None) -> Set[str]:
 def method_signature(method_node: ast.FunctionDef) -> str:
     """Build a compact method signature for UML method compartment."""
     is_static = any(
-        isinstance(dec, ast.Name) and dec.id == "staticmethod"
-        for dec in method_node.decorator_list
+        isinstance(dec, ast.Name) and dec.id == "staticmethod" for dec in method_node.decorator_list
     )
     is_classmethod = any(
-        isinstance(dec, ast.Name) and dec.id == "classmethod"
-        for dec in method_node.decorator_list
+        isinstance(dec, ast.Name) and dec.id == "classmethod" for dec in method_node.decorator_list
     )
 
-    params: List[str] = []
+    params: list[str] = []
     for idx, arg in enumerate(method_node.args.args):
         # Hide implicit receivers for readability.
         if idx == 0 and arg.arg in {"self", "cls"}:
@@ -125,13 +123,13 @@ def escape_record_text(text: str) -> str:
     return escaped
 
 
-def extract_class_info(root: Path, file_path: Path) -> Tuple[List[ClassInfo], ast.Module]:
+def extract_class_info(root: Path, file_path: Path) -> tuple[list[ClassInfo], ast.Module]:
     """Parse one Python file and return discovered class metadata."""
     source = file_path.read_text(encoding="utf-8")
     tree = ast.parse(source, filename=str(file_path))
     module = module_name_from_path(root, file_path)
 
-    classes: List[ClassInfo] = []
+    classes: list[ClassInfo] = []
     for node in tree.body:
         if not isinstance(node, ast.ClassDef):
             continue
@@ -146,8 +144,8 @@ def extract_class_info(root: Path, file_path: Path) -> Tuple[List[ClassInfo], as
             bases=[dotted_name(base).split(".")[-1] for base in node.bases if dotted_name(base)],
         )
 
-        class_attrs: List[str] = []
-        methods: List[str] = []
+        class_attrs: list[str] = []
+        methods: list[str] = []
 
         for item in node.body:
             if isinstance(item, ast.FunctionDef):
@@ -189,10 +187,10 @@ def extract_class_info(root: Path, file_path: Path) -> Tuple[List[ClassInfo], as
 
 
 def collect_associations(
-    trees_by_file: Dict[Path, ast.Module],
-    classes_by_file: Dict[Path, List[ClassInfo]],
-    classes_by_name: Dict[str, List[str]],
-) -> Set[Tuple[str, str]]:
+    trees_by_file: dict[Path, ast.Module],
+    classes_by_file: dict[Path, list[ClassInfo]],
+    classes_by_name: dict[str, list[str]],
+) -> set[tuple[str, str]]:
     """Infer association edges between discovered classes.
 
     Associations are inferred from:
@@ -202,9 +200,9 @@ def collect_associations(
     - module-level function usage (links module's classes to used classes)
     """
 
-    associations: Set[Tuple[str, str]] = set()
+    associations: set[tuple[str, str]] = set()
 
-    def resolve_unique_class_ids(name: str) -> List[str]:
+    def resolve_unique_class_ids(name: str) -> list[str]:
         return classes_by_name.get(name, [])
 
     for file_path, tree in trees_by_file.items():
@@ -254,7 +252,7 @@ def collect_associations(
                                     associations.add((class_id, target_id))
 
         # Module-level usage: tie a module's classes to classes used by module functions.
-        referenced_names: Set[str] = set()
+        referenced_names: set[str] = set()
         for node in tree.body:
             if isinstance(node, ast.FunctionDef):
                 for inner in ast.walk(node):
@@ -265,7 +263,7 @@ def collect_associations(
                         if called:
                             referenced_names.add(called)
 
-        module_target_ids: Set[str] = set()
+        module_target_ids: set[str] = set()
         for name in referenced_names:
             for target_id in resolve_unique_class_ids(name):
                 module_target_ids.add(target_id)
@@ -279,9 +277,9 @@ def collect_associations(
 
 
 def build_uml_graph(
-    classes: List[ClassInfo],
-    inheritance_edges: Set[Tuple[str, str]],
-    association_edges: Set[Tuple[str, str]],
+    classes: list[ClassInfo],
+    inheritance_edges: set[tuple[str, str]],
+    association_edges: set[tuple[str, str]],
     output_stem: Path,
 ) -> Path:
     """Create and render the UML diagram as PNG."""
@@ -295,9 +293,7 @@ def build_uml_graph(
     # Draw class nodes.
     for cls in sorted(classes, key=lambda c: c.class_id):
         attrs = "".join(f"+ {escape_record_text(a)}\\l" for a in cls.attributes) or "\\l"
-        methods = (
-            "".join(f"+ {escape_record_text(m)}\\l" for m in cls.methods) or "\\l"
-        )
+        methods = "".join(f"+ {escape_record_text(m)}\\l" for m in cls.methods) or "\\l"
         title = escape_record_text(f"{cls.name}\\n({cls.module})")
         label = "{" + title + "|" + attrs + "|" + methods + "}"
         fillcolor = "#E8F5E9" if not cls.is_test_class else "#F5F5F5"
@@ -310,16 +306,14 @@ def build_uml_graph(
         )
 
     # Add external base nodes when base classes are not defined in the project.
-    external_bases: Set[str] = set()
+    external_bases: set[str] = set()
     for _, base in inheritance_edges:
         if base not in class_ids:
             external_bases.add(base)
     for base in sorted(external_bases):
         dot.node(
             base,
-            label="{" + base + "|external base}"
-            if base
-            else "{ExternalBase|external base}",
+            label="{" + base + "|external base}" if base else "{ExternalBase|external base}",
             style="filled,dashed",
             fillcolor="#FFF3E0",
             color="#8D6E63",
@@ -358,9 +352,9 @@ def main() -> None:
             "Install Graphviz binaries first (for example: sudo apt install graphviz)."
         )
 
-    classes: List[ClassInfo] = []
-    trees_by_file: Dict[Path, ast.Module] = {}
-    classes_by_file: Dict[Path, List[ClassInfo]] = {}
+    classes: list[ClassInfo] = []
+    trees_by_file: dict[Path, ast.Module] = {}
+    classes_by_file: dict[Path, list[ClassInfo]] = {}
 
     for py_file in python_files(root):
         parsed_classes, tree = extract_class_info(root, py_file)
@@ -369,12 +363,12 @@ def main() -> None:
         classes.extend(parsed_classes)
 
     # Resolve class name -> class ids to support relationship inference.
-    classes_by_name: Dict[str, List[str]] = {}
+    classes_by_name: dict[str, list[str]] = {}
     for cls in classes:
         classes_by_name.setdefault(cls.name, []).append(cls.class_id)
 
     # Build inheritance edges.
-    inheritance_edges: Set[Tuple[str, str]] = set()
+    inheritance_edges: set[tuple[str, str]] = set()
     for cls in classes:
         for base in cls.bases:
             if not base:
@@ -406,4 +400,4 @@ if __name__ == "__main__":
         main()
     except Exception as exc:
         print(f"UML generation failed: {exc}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc

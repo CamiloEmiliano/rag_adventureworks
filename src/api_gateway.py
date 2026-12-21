@@ -1,10 +1,9 @@
+import hmac
+import logging
 import os
 import socket
 import uuid
-import hmac
-import logging
 from contextlib import asynccontextmanager
-from typing import Dict, List, Optional
 
 from fastapi import FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
@@ -23,9 +22,8 @@ from generator import generate_postgres_sql
 from guardrails import InputGuardrailEngine
 from retriever import SchemaRetriever
 from router import QueryRouterEngine
-import sys
 
-retriever_instance: Optional[SchemaRetriever] = None
+retriever_instance: SchemaRetriever | None = None
 logger = logging.getLogger(__name__)
 
 
@@ -94,7 +92,7 @@ app = FastAPI(
 class QueryPayload(BaseModel):
     prompt: str = Field(..., min_length=5, max_length=600)
     session_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    history: Optional[List[Dict[str, str]]] = Field(default_factory=list)
+    history: list[dict[str, str]] | None = Field(default_factory=list)
 
 
 class StandardResponse(BaseModel):
@@ -114,9 +112,7 @@ async def handle_query_ingress(
     verify_api_key(x_api_key)
 
     # --- PHASE 1: BOUNDARY GUARDRAILS ---
-    is_safe, security_log = InputGuardrailEngine.verify_request_safety(
-        request.prompt
-    )
+    is_safe, security_log = InputGuardrailEngine.verify_request_safety(request.prompt)
     if not is_safe:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -150,12 +146,9 @@ async def handle_query_ingress(
         )
         target_query = ContextEnrichmentEngine.normalize_business_terms(rewritten_query)
         temporal_context = ContextEnrichmentEngine.get_temporal_context()
-        domain_hints = ContextEnrichmentEngine.fetch_domain_guidance_hints(
-            target_query
-        )
+        domain_hints = ContextEnrichmentEngine.fetch_domain_guidance_hints(target_query)
         enriched_prompt = (
-            f"{temporal_context}\n{domain_hints}\n"
-            f"Normalized User Question: {target_query}"
+            f"{temporal_context}\n{domain_hints}\nNormalized User Question: {target_query}"
         )
 
         # --- PHASE 5: EXECUTION ORCHESTRATION PATHWAYS ---
@@ -164,9 +157,7 @@ async def handle_query_ingress(
 
         # Match tables using vector weights from the enriched query context.
         base_top_k = max(TOP_K_TABLES, 8)
-        matched_schemas = retriever_instance.retrieve_top_tables(
-            enriched_prompt, top_k=base_top_k
-        )
+        matched_schemas = retriever_instance.retrieve_top_tables(enriched_prompt, top_k=base_top_k)
 
         # Compile the target question into raw Postgres SQL code.
         try:
@@ -175,7 +166,7 @@ async def handle_query_ingress(
                 matched_schemas,
                 full_catalog_tables=list(retriever_instance.catalog.values()),
             )
-        except RuntimeError as generation_error:
+        except RuntimeError:
             # Retry once with a broader schema candidate set in case retrieval was too narrow.
             retry_top_k = max(base_top_k + 7, 15)
             expanded_schemas = retriever_instance.retrieve_top_tables(
@@ -211,7 +202,8 @@ async def handle_query_ingress(
                 "The query violated execution constraints or failed database validation. "
                 "Failed SQL:\n"
                 f"{compiled_sql}\n"
-                "Regenerate a corrected SQL query that fixes the error and remains within the provided schemas."
+                "Regenerate a corrected SQL query that fixes the error and remains "
+                "within the provided schemas."
             )
             try:
                 corrected_sql = generate_postgres_sql(
@@ -222,7 +214,7 @@ async def handle_query_ingress(
                 retry_columns, retry_records = execute_query(corrected_sql)
                 if retry_columns is not None:
                     formatted_retry_rows = [
-                        dict(zip(retry_columns, row)) for row in retry_records
+                        dict(zip(retry_columns, row, strict=True)) for row in retry_records
                     ]
                     return StandardResponse(
                         query_id=query_id,
@@ -253,7 +245,7 @@ async def handle_query_ingress(
             )
 
         # Convert list of tuples into clean, key-value dictionaries for UI rendering.
-        formatted_rows = [dict(zip(columns, row)) for row in data_records]
+        formatted_rows = [dict(zip(columns, row, strict=True)) for row in data_records]
         return StandardResponse(
             query_id=query_id,
             session_id=request.session_id,

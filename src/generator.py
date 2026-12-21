@@ -1,8 +1,8 @@
 import re
-import ollama
-from config import LLM_MODEL
-import sys
 
+import ollama
+
+from config import LLM_MODEL
 
 TABLE_REF_PATTERN = re.compile(
     r"\b(?:FROM|JOIN)\s+([a-z_][\w]*)\.([a-z_][\w]*)"
@@ -31,9 +31,7 @@ def _build_retry_guidance(validation_error: ValueError) -> str:
     hints = []
 
     if "quantity" in error_text:
-        hints.append(
-            "Use Sales.SalesOrderDetail.OrderQty for units sold; do not use Quantity."
-        )
+        hints.append("Use Sales.SalesOrderDetail.OrderQty for units sold; do not use Quantity.")
     if "lineamount" in error_text:
         hints.append(
             "Use revenue expression OrderQty * UnitPrice * (1 - UnitPriceDiscount); do not use LineAmount."
@@ -43,9 +41,7 @@ def _build_retry_guidance(validation_error: ValueError) -> str:
             "For transactional revenue, use Sales.SalesOrderDetail.UnitPrice (not Product.ListPrice)."
         )
     if "orderdate" in error_text:
-        hints.append(
-            "Filter dates from Sales.SalesOrderHeader.OrderDate joined by SalesOrderID."
-        )
+        hints.append("Filter dates from Sales.SalesOrderHeader.OrderDate joined by SalesOrderID.")
     if "units sold" in error_text:
         hints.append(
             "If the request asks for units sold by year, project separate 2012 and 2013 OrderQty aggregates in the final result."
@@ -116,9 +112,7 @@ def _build_prompt_semantic_requirements(enriched_query: str) -> str:
             "When prior-year revenue is zero, growth_percent must evaluate to NULL; do not COALESCE the growth formula to 0."
         )
     if "dense rank" in lowered_prompt or "dense ranking" in lowered_prompt:
-        requirements.append(
-            "Use DENSE_RANK() for ranking when the prompt requests keeping ties."
-        )
+        requirements.append("Use DENSE_RANK() for ranking when the prompt requests keeping ties.")
     if "order lines" in lowered_prompt:
         requirements.append(
             "If the prompt specifies a minimum number of order lines, compute a count-based measure such as total_order_lines and filter on that count threshold in the final query."
@@ -180,14 +174,13 @@ def validate_sql_semantics(enriched_query: str, sql_query: str) -> None:
     lowered_sql = " ".join(sql_query.lower().split())
     errors = []
 
-    requires_units = any(
-        phrase in lowered_prompt
-        for phrase in ["units sold", "qty", "quantity", "units "]
-    ) and "2012" in lowered_prompt and "2013" in lowered_prompt
+    requires_units = (
+        any(phrase in lowered_prompt for phrase in ["units sold", "qty", "quantity", "units "])
+        and "2012" in lowered_prompt
+        and "2013" in lowered_prompt
+    )
     if requires_units:
-        has_units_projection = (
-            "units_sold_2012" in lowered_sql or "units_sold_2013" in lowered_sql
-        )
+        has_units_projection = "units_sold_2012" in lowered_sql or "units_sold_2013" in lowered_sql
         has_orderqty_cases = lowered_sql.count("orderqty") >= 2 and all(
             year in lowered_sql for year in ["2012", "2013"]
         )
@@ -211,7 +204,10 @@ def validate_sql_semantics(enriched_query: str, sql_query: str) -> None:
         phrase in lowered_prompt
         for phrase in ["null growth", "null growth (not infinity)", "not infinity"]
     )
-    if requires_null_growth and "coalesce((revenue_2013 - revenue_2012) / nullif(revenue_2012, 0), 0)" in lowered_sql:
+    if (
+        requires_null_growth
+        and "coalesce((revenue_2013 - revenue_2012) / nullif(revenue_2012, 0), 0)" in lowered_sql
+    ):
         errors.append(
             "Requested null growth handling is missing; growth should remain null when prior-year revenue is zero."
         )
@@ -326,7 +322,7 @@ def _extract_top_level_select_list(sql_query: str) -> list[str]:
     if from_idx == -1:
         return []
 
-    return _split_top_level_csv(sql_query[select_idx + len("select "):from_idx])
+    return _split_top_level_csv(sql_query[select_idx + len("select ") : from_idx])
 
 
 def _derive_projection_name(select_item: str) -> str | None:
@@ -422,23 +418,23 @@ def _validate_sql_references_internal(
     for match in ALIAS_COLUMN_PATTERN.finditer(main_sql):
         alias = match.group(1).lower()
         column = match.group(2).lower()
-        full_name = alias_to_table.get(alias)
-        if not full_name:
+        referenced_table = alias_to_table.get(alias)
+        if not referenced_table:
             if alias not in allowed_schema_names:
                 errors.append(f"Unknown alias reference: {alias}.{column}")
             continue
 
-        if full_name in all_cte_names:
-            cte_columns = cte_output_columns.get(full_name, set())
+        if referenced_table in all_cte_names:
+            cte_columns = cte_output_columns.get(referenced_table, set())
             if cte_columns and column not in cte_columns:
-                errors.append(f"Unknown column reference: {alias}.{column} (cte {full_name})")
+                errors.append(
+                    f"Unknown column reference: {alias}.{column} (cte {referenced_table})"
+                )
             continue
 
-        allowed_cols = table_columns.get(full_name, set())
+        allowed_cols = table_columns.get(referenced_table, set())
         if allowed_cols and column not in allowed_cols:
-            errors.append(
-                f"Unknown column reference: {alias}.{column} (table {full_name})"
-            )
+            errors.append(f"Unknown column reference: {alias}.{column} (table {referenced_table})")
 
     if errors:
         distinct_errors = []
@@ -448,6 +444,8 @@ def _validate_sql_references_internal(
                 distinct_errors.append(err)
                 seen.add(err)
         raise ValueError("; ".join(distinct_errors))
+
+
 def generate_postgres_sql(
     enriched_query: str,
     retrieved_tables: list,
@@ -521,7 +519,7 @@ Strict Execution Rules:
                         "SQL generation produced schema-invalid SQL after retries. "
                         f"Last validation error: {validation_error}. "
                         f"Last SQL: {last_cleaned_sql}"
-                    )
+                    ) from validation_error
 
                 messages.extend(
                     [
@@ -539,8 +537,12 @@ Strict Execution Rules:
                         },
                     ]
                 )
+
+        raise RuntimeError("SQL generation exhausted all attempts without a result.")
     except Exception as e:
-        raise RuntimeError(f"SQL Generation Failure via Ollama interface: {e}")
+        raise RuntimeError(f"SQL Generation Failure via Ollama interface: {e}") from e
+
+
 # Quick validation routine to run generator.py directly
 if __name__ == "__main__":
     print("Running generator syntax compiler verification...")
@@ -549,7 +551,11 @@ if __name__ == "__main__":
         {
             "schema": "humanresources",
             "table_name": "department",
-            "columns": ["departmentid (integer)", "name (character varying)", "groupname (character varying)"]
+            "columns": [
+                "departmentid (integer)",
+                "name (character varying)",
+                "groupname (character varying)",
+            ],
         }
     ]
     mock_query = "List all corporate department names inside the Research and Development group."

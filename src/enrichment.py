@@ -1,8 +1,10 @@
 import datetime
 import re
+
 import ollama
+
 from config import LLM_MODEL
-import sys
+
 
 class ContextEnrichmentEngine:
     @staticmethod
@@ -38,6 +40,7 @@ class ContextEnrichmentEngine:
             "2011-05-31 through 2014-06-30. For relative date questions, use the available "
             "dataset range instead of inventing future dates."
         )
+
     @staticmethod
     def rewrite_conversational_query(current_prompt: str, chat_history: list) -> str:
         """Leverages the local 7B SLM to collapse conversational context, pronouns,
@@ -53,7 +56,7 @@ class ContextEnrichmentEngine:
             role = "User" if turn.get("role") == "user" else "Assistant"
             history_log += f"{role}: {turn.get('content')}\n"
         rewrite_instruction = f"""You are a precise data engineering query pre-processor.
-Review the following conversation history and the latest follow-up question from the user. 
+Review the following conversation history and the latest follow-up question from the user.
 Your task is to rewrite the follow-up question into a single, fully self-contained standalone question that retains all original intent and historical context references (such as pronouns or implicit subjects).
 Rules:
 - If the follow-up question is already independent and standalone, output it exactly as-is.
@@ -66,9 +69,10 @@ Follow-up Question: {current_prompt}
         response = ollama.chat(
             model=LLM_MODEL,
             messages=[{"role": "user", "content": rewrite_instruction}],
-            options={"temperature": 0.0} # Maintain structural consistency
+            options={"temperature": 0.0},  # Maintain structural consistency
         )
         return response["message"]["content"].strip()
+
     @staticmethod
     def fetch_domain_guidance_hints(query_text: str) -> str:
         """Appends deterministic multi-schema relationship maps based on text keyword targets
@@ -101,4 +105,8 @@ Follow-up Question: {current_prompt}
                 "Physical quantity location inventories live in 'production.productinventory'. "
                 "Link these schemas using 'productid'."
             )
-        return "\n".join(structural_hints) if structural_hints else "No specialized domain metadata constraints matched."
+        return (
+            "\n".join(structural_hints)
+            if structural_hints
+            else "No specialized domain metadata constraints matched."
+        )

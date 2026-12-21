@@ -1,6 +1,6 @@
-from embeddings import get_embedding, calculate_similarity
 from config import TOP_K_TABLES
-import sys
+from embeddings import calculate_similarity, get_embedding
+
 
 class SchemaRetriever:
     def __init__(self, db_catalog: dict):
@@ -9,8 +9,9 @@ class SchemaRetriever:
         and builds an in-memory vector cache of the table definitions.
         """
         self.catalog = db_catalog
-        self.cached_embeddings = {}
+        self.cached_embeddings: dict[str, list[float]] = {}
         self._bootstrap_vector_cache()
+
     def _bootstrap_vector_cache(self):
         """
         Generates and caches vector embeddings for all table descriptions.
@@ -21,6 +22,7 @@ class SchemaRetriever:
             # We embed the structural description created during the database harvest
             self.cached_embeddings[table_name] = get_embedding(details["description"])
         print(f"Successfully cached embeddings for {len(self.cached_embeddings)} tables.")
+
     def retrieve_top_tables(self, user_query: str, top_k: int = TOP_K_TABLES) -> list:
         """
         Compares the user's query vector against the cached schema embeddings
@@ -37,9 +39,12 @@ class SchemaRetriever:
         scored_tables.sort(key=lambda x: x[0], reverse=True)
         # Return only the top_k matching table dictionaries
         return [table_details for score, table_details in scored_tables[:top_k]]
+
+
 # Quick verification test to run retriever.py directly
 if __name__ == "__main__":
     from database import harvest_database_schema
+
     print("Running end-to-end retrieval validation test...")
     try:
         # 1. Harvest schemas from live PG instance

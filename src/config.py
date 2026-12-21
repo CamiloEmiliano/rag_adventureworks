@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+
 import dotenv
 
 # Load configuration from the workspace .env first, then fall back to ~/.env.
@@ -45,7 +46,9 @@ try:
     if int(DB_QUERY_TIMEOUT_MS) <= 0:
         raise ValueError("timeout must be positive")
 except ValueError as exc:
-    raise RuntimeError("CRITICAL CONFIGURATION FAULT: DB_QUERY_TIMEOUT_MS must be a positive integer.") from exc
+    raise RuntimeError(
+        "CRITICAL CONFIGURATION FAULT: DB_QUERY_TIMEOUT_MS must be a positive integer."
+    ) from exc
 
 if API_AUTH_ENABLED and not APP_API_KEY:
     raise RuntimeError(

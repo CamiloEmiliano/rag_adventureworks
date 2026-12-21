@@ -39,9 +39,7 @@ class UserInterfaceSuccessHandlingTests(unittest.TestCase):
             "user_interface.requests.post",
             side_effect=[bad_response, good_response],
         ):
-            resolved = user_interface.resolve_gateway_url(
-                "http://127.0.0.1:8000/api/v1/query"
-            )
+            resolved = user_interface.resolve_gateway_url("http://127.0.0.1:8000/api/v1/query")
 
         self.assertEqual(resolved, "http://127.0.0.1:8000/api/v1/query")
 
@@ -52,15 +50,11 @@ class UserInterfaceSuccessHandlingTests(unittest.TestCase):
             "total_records": 1,
         }
 
-        with patch.object(user_interface.st, "markdown") as markdown_mock, patch.object(
-            user_interface.st, "code"
-        ) as code_mock, patch.object(user_interface.st, "dataframe") as dataframe_mock:
-            ui_state = {
-                "role": "assistant",
-                "content": "",
-                "sql": "SELECT 1",
-                "data": [{"id": 1}],
-            }
+        with (
+            patch.object(user_interface.st, "markdown") as markdown_mock,
+            patch.object(user_interface.st, "code") as code_mock,
+            patch.object(user_interface.st, "dataframe") as dataframe_mock,
+        ):
             with patch.object(user_interface.st, "chat_message") as chat_message_mock:
                 chat_message_mock.return_value.__enter__.return_value = None
                 chat_message_mock.return_value.__exit__.return_value = None

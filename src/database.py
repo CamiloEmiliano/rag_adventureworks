@@ -1,8 +1,9 @@
-import re
 import logging
+import re
+
 import psycopg2
+
 from config import DB_PARAMS, DB_QUERY_TIMEOUT_MS
-import sys
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +47,13 @@ def get_db_connection():
     """
     try:
         return psycopg2.connect(**DB_PARAMS)
-    except psycopg2.OperationalError:
+    except psycopg2.OperationalError as exc:
         raise RuntimeError(
-            "Database connection failure. Ensure local PostgreSQL is running and credentials are valid."
-        )
+            "Database connection failure. Ensure local PostgreSQL is running and "
+            "credentials are valid."
+        ) from exc
+
+
 def harvest_database_schema() -> dict:
     """
     Queries the PostgreSQL information schema to extract live definitions
@@ -58,10 +62,9 @@ def harvest_database_schema() -> dict:
     conn = get_db_connection()
     cursor = conn.cursor()
     # Query all non-system tables
-    query = \
-    """
-        SELECT table_schema, table_name 
-        FROM information_schema.tables 
+    query = """
+        SELECT table_schema, table_name
+        FROM information_schema.tables
         WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
           AND table_type = 'BASE TABLE';
     """
@@ -70,10 +73,9 @@ def harvest_database_schema() -> dict:
     catalog = {}
     for schema, table in tables:
         # Fetch columns and data types for this table
-        col_query = \
-        """
-            SELECT column_name, data_type 
-            FROM information_schema.columns 
+        col_query = """
+            SELECT column_name, data_type
+            FROM information_schema.columns
             WHERE table_schema = %s AND table_name = %s
             ORDER BY ordinal_position;
         """
@@ -95,6 +97,8 @@ def harvest_database_schema() -> dict:
     cursor.close()
     conn.close()
     return catalog
+
+
 def execute_query(sql_query: str):
     """
     Executes a generated read-only SQL query and returns column headers and results."""
@@ -116,7 +120,7 @@ def execute_query(sql_query: str):
         cursor.close()
         conn.close()
         return columns, results
-    except Exception as e:
+    except Exception:
         logger.warning("Database query execution failed", exc_info=True)
         if conn:
             conn.rollback()
@@ -125,13 +129,15 @@ def execute_query(sql_query: str):
         if conn:
             conn.close()
         return None, "Database query failed."
+
+
 # Quick validation routine to run database.py directly
 if __name__ == "__main__":
     print("Testing connection and schema harvest...")
     try:
         schemas = harvest_database_schema()
         print(f"Success! Harvested {len(schemas)} tables dynamically.")
-        
+
         # Test a quick query execution
         cols, rows = execute_query("SELECT name FROM humanresources.department LIMIT 3;")
         print(f"Query Test (Columns): {cols}")

@@ -10,7 +10,10 @@ class DatabaseSqlValidationTests(unittest.TestCase):
 
     def test_allows_single_statement_with_trailing_semicolon(self):
         query = "SELECT name FROM humanresources.department LIMIT 5;"
-        self.assertEqual(validate_sql_query(query), "SELECT name FROM humanresources.department LIMIT 5")
+        self.assertEqual(
+            validate_sql_query(query),
+            "SELECT name FROM humanresources.department LIMIT 5",
+        )
 
     def test_rejects_dml_statements(self):
         with self.assertRaises(ValueError):

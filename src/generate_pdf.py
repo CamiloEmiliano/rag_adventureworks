@@ -1,17 +1,16 @@
+import base64
 import os
 import sys
-import base64
-
 
 # Step 1: Ensure required libraries are available
 try:
     import markdown
-    from xhtml2pdf import pisa
     import requests
-except ImportError:
+    from xhtml2pdf import pisa
+except ImportError as exc:
     raise RuntimeError(
         "Missing required libraries. Install dependencies before running this script."
-    )
+    ) from exc
 
 # Step 2: Fetch and save the system_architecture.png if not present
 dir_path = os.path.dirname(os.path.abspath(__file__))
@@ -28,7 +27,7 @@ mermaid_code = """flowchart TD
     %% Nodes
     UI["Streamlit Frontend<br>(user_interface.py)"]:::frontend
     GW["FastAPI Gateway<br>(api_gateway.py)"]:::gateway
-    
+
     subgraph Orchestration [Orchestration & Validation Pipeline]
         GR["Input Guardrails<br>(guardrails.py)"]:::pipeline
         RT["Query Router<br>(router.py)"]:::pipeline
@@ -40,7 +39,7 @@ mermaid_code = """flowchart TD
 
     DA["Database Adapter<br>(database.py)"]:::db
     PG[("PostgreSQL DB<br>(AdventureWorks)")]:::db
-    
+
     OL["Ollama API<br>(Local LLM Server)"]:::external
 
     %% Connections
@@ -62,9 +61,9 @@ mermaid_code = """flowchart TD
 
 if not os.path.exists(image_path):
     print("Generating system_architecture.png from Mermaid...")
-    encoded = base64.b64encode(mermaid_code.encode('utf-8')).decode('utf-8')
+    encoded = base64.b64encode(mermaid_code.encode("utf-8")).decode("utf-8")
     url = f"https://mermaid.ink/img/{encoded}"
-    headers = {'User-Agent': 'Mozilla/5.0'}
+    headers = {"User-Agent": "Mozilla/5.0"}
     try:
         response = requests.get(url, headers=headers, timeout=15)
         if response.status_code == 200:
@@ -82,18 +81,21 @@ if not os.path.exists(readme_path):
     print(f"Error: Could not find README.md at {readme_path}")
     sys.exit(1)
 
-with open(readme_path, "r", encoding="utf-8") as f:
+with open(readme_path, encoding="utf-8") as f:
     md_content = f.read()
 
 # Remove the details tag from README for PDF print cleanliness
-md_content = md_content.replace("<details>\n<summary>💻 View Mermaid UML Source Code</summary>\n", "")
+md_content = md_content.replace(
+    "<details>\n<summary>💻 View Mermaid UML Source Code</summary>\n",
+    "",
+)
 md_content = md_content.replace("\n</details>", "")
 
 # Replace relative image with absolute image path so xhtml2pdf can find it
 md_content = md_content.replace("system_architecture.png", image_path.replace("\\", "/"))
 
 # Convert Markdown to HTML
-html_content = markdown.markdown(md_content, extensions=['tables', 'fenced_code'])
+html_content = markdown.markdown(md_content, extensions=["tables", "fenced_code"])
 
 # Step 4: Inject CSS styling for a clean A4 PDF report
 css = """

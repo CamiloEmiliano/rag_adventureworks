@@ -43,10 +43,7 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
         generator.validate_sql_references(sql, self.retrieved_tables)
 
     def test_validate_sql_references_rejects_unknown_column(self):
-        sql = (
-            "SELECT SUM(sod.quantity) "
-            "FROM sales.salesorderdetail sod"
-        )
+        sql = "SELECT SUM(sod.quantity) FROM sales.salesorderdetail sod"
 
         with self.assertRaises(ValueError) as err:
             generator.validate_sql_references(sql, self.retrieved_tables)
@@ -109,7 +106,9 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError) as err:
             generator.validate_sql_references(sql, self.retrieved_tables)
 
-        self.assertIn("Unknown column reference: sd.growth_percent (cte sales_data)", str(err.exception))
+        self.assertIn(
+            "Unknown column reference: sd.growth_percent (cte sales_data)", str(err.exception)
+        )
 
     def test_validate_sql_semantics_rejects_missing_requested_measures(self):
         sql = (
