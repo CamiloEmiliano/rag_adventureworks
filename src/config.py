@@ -11,6 +11,14 @@ try:
 except Exception as exc:
     raise RuntimeError("CRITICAL CONFIGURATION FAULT: Failed to load .env file.") from exc
 
+
+def parse_host_allowlist(raw_hosts: str | None) -> set[str]:
+    """Parse comma-separated host names into a normalized allowlist."""
+    if not raw_hosts:
+        return set()
+    return {host.strip().lower() for host in raw_hosts.split(",") if host.strip()}
+
+
 # Enforce a strict trust boundary on environmental configuration
 DB_USER = os.getenv("POSTGRES_USER")
 DB_PSWD = os.getenv("POSTGRES_PSWD")
@@ -18,6 +26,7 @@ DB_HOST = os.getenv("POSTGRES_HOST")
 DB_PORT = os.getenv("POSTGRES_PORT")
 DB_NAME = "AdventureWorks"
 DB_QUERY_TIMEOUT_MS = os.getenv("DB_QUERY_TIMEOUT_MS", "10000")
+DB_ALLOWED_HOSTS = {"127.0.0.1", "localhost"} | parse_host_allowlist(os.getenv("DB_ALLOWED_HOSTS"))
 
 API_AUTH_ENABLED = os.getenv("API_AUTH_ENABLED", "true").strip().lower() in {
     "1",
@@ -32,8 +41,8 @@ if not DB_PSWD:
         "CRITICAL CONFIGURATION FAULT: The 'POSTGRES_PSWD' environment variable is missing. "
         "Application startup aborted to prevent unauthorized access attempts."
     )
-if DB_HOST not in {"127.0.0.1", "localhost"}:
-    raise RuntimeError("CRITICAL CONFIGURATION FAULT: Only local database hosts are allowed.")
+if DB_HOST is None or DB_HOST.lower() not in DB_ALLOWED_HOSTS:
+    raise RuntimeError("CRITICAL CONFIGURATION FAULT: Database host is not allowed.")
 if not DB_NAME or not DB_USER:
     raise RuntimeError("CRITICAL CONFIGURATION FAULT: Database name and user must be configured.")
 if not DB_PORT:

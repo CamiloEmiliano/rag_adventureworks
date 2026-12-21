@@ -1,4 +1,5 @@
 import os
+from urllib.parse import urlparse
 
 import requests
 import streamlit as st
@@ -17,6 +18,24 @@ def get_gateway_timeout() -> tuple[float, float]:
     connect_timeout = float(os.environ.get("GATEWAY_CONNECT_TIMEOUT", "10"))
     read_timeout = float(os.environ.get("GATEWAY_READ_TIMEOUT", "180"))
     return connect_timeout, read_timeout
+
+
+def is_allowed_gateway_url(url: str) -> bool:
+    """Return True only for explicitly allowed local or Compose gateway hosts."""
+    parsed = urlparse(url)
+    configured_hosts = {
+        host.strip().lower()
+        for host in os.environ.get("GATEWAY_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    }
+    allowed_hosts = {"127.0.0.1", "localhost"} | configured_hosts
+    return (
+        parsed.scheme in {"http", "https"}
+        and parsed.hostname is not None
+        and parsed.hostname.lower() in allowed_hosts
+        and parsed.username is None
+        and parsed.password is None
+    )
 
 
 def resolve_gateway_url(default_url: str = "http://127.0.0.1:8001/api/v1/query") -> str:
@@ -92,10 +111,8 @@ def main() -> None:
     )
 
     gateway_url = resolve_gateway_url()
-    if not gateway_url.startswith(
-        ("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost")
-    ):
-        st.error("Gateway URL must point to a local host for this demo.")
+    if not is_allowed_gateway_url(gateway_url):
+        st.error("Gateway URL must point to an explicitly allowed host for this demo.")
         st.stop()
 
     st.title("AdventureWorks Intelligent Enterprise Workspace")

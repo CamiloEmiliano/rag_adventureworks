@@ -1,31 +1,119 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: AdventureWorks
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PSWD:?Set POSTGRES_PSWD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_EXPOSE_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    cpus: "1.0"
+    mem_limit: 1g
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles:
+      - ollama
+    ports:
+      - "127.0.0.1:${OLLAMA_EXPOSE_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    cpus: "4.0"
+    mem_limit: 8g
+
   gateway:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: adventureworks-gateway
     command: python src/api_gateway.py
     env_file:
       - .env
     environment:
-      PYTHONPATH: /app/src
+      DB_ALLOWED_HOSTS: postgres
+      GATEWAY_BIND_HOST: 0.0.0.0
       GATEWAY_PORT: "8000"
-      OLLAMA_HOST: http://127.0.0.1:11434
-    network_mode: host
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "127.0.0.1:${GATEWAY_EXPOSE_PORT:-8000}:8000"
+    networks:
+      - backend
+      - frontend
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c "import socket; connection = socket.create_connection(('127.0.0.1', 8000), 2); connection.close()"
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 30s
     restart: unless-stopped
+    cpus: "1.0"
+    mem_limit: 2g
 
   ui:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: adventureworks-ui
-    command: streamlit run src/user_interface.py --server.port 8501 --server.address 127.0.0.1
-    env_file:
-      - .env
+    command: streamlit run src/user_interface.py --server.port 8501 --server.address 0.0.0.0
     environment:
-      PYTHONPATH: /app/src
-      GATEWAY_URL: http://127.0.0.1:8000/api/v1/query
-    network_mode: host
-    restart: unless-stopped
+      APP_API_KEY: ${APP_API_KEY:?Set APP_API_KEY in .env}
+      GATEWAY_ALLOWED_HOSTS: gateway
+      GATEWAY_URL: http://gateway:8000/api/v1/query
+    ports:
+      - "127.0.0.1:${UI_EXPOSE_PORT:-8501}:8501"
+    networks:
+      - frontend
+    init: true
     depends_on:
-      - gateway
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python -c "import socket; connection = socket.create_connection(('127.0.0.1', 8501), 2); connection.close()"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    cpus: "1.0"
+    mem_limit: 1g
+
+networks:
+  backend:
+    driver: bridge
+  frontend:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  ollama-data:

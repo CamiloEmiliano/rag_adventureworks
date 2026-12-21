@@ -100,15 +100,21 @@ Expected variables:
 
 - POSTGRES_USER
 - POSTGRES_PSWD
-- POSTGRES_HOST (must be localhost or 127.0.0.1)
+- POSTGRES_HOST (local mode: `127.0.0.1`; Compose overrides this to `postgres`)
 - POSTGRES_PORT
+- POSTGRES_EXPOSE_PORT (Compose host port; default: `55432`)
+- DB_ALLOWED_HOSTS (extra trusted database host names, comma-separated)
 - APP_API_KEY
 - API_AUTH_ENABLED (default: true)
 - DB_QUERY_TIMEOUT_MS (default: 10000)
+- GATEWAY_ALLOWED_HOSTS (extra trusted UI-to-gateway host names, comma-separated)
+- GATEWAY_EXPOSE_PORT (default: `8000`)
+- UI_EXPOSE_PORT (default: `8501`)
+- OLLAMA_EXPOSE_PORT (optional Ollama profile; default: `11434`)
 
-### Run with Docker
+### Run with Docker Compose
 
-This Docker setup is designed for Linux and assumes PostgreSQL and Ollama are already running on the host machine.
+The base Compose stack provides PostgreSQL, the FastAPI gateway, and the Streamlit UI. PostgreSQL initializes automatically from the scripts in `db/init/`, and the containers communicate over explicit Compose networks instead of host networking.
 
 1. Prepare environment variables.
 
@@ -116,12 +122,16 @@ This Docker setup is designed for Linux and assumes PostgreSQL and Ollama are al
 cp .env.example .env
 ~~~
 
-2. Ensure host services are available.
+2. Ensure Ollama is running on the host and exposes its API to containers. The default gateway endpoint is `http://host.docker.internal:11434`.
 
-- PostgreSQL must be reachable at `127.0.0.1:5432`
-- Ollama must be running at `127.0.0.1:11434`
+Pull the configured models on the host if needed:
 
-3. Build and start the containers.
+~~~bash
+ollama pull nomic-embed-text
+ollama pull qwen2.5-coder:7b
+~~~
+
+3. Build and start the base stack.
 
 ~~~bash
 docker compose up --build
@@ -131,17 +141,25 @@ docker compose up --build
 
 - Gateway: `http://127.0.0.1:8000/api/v1/query`
 - Streamlit UI: `http://127.0.0.1:8501`
+- PostgreSQL: `127.0.0.1:55432` with database `AdventureWorks`
 
-The compose file uses `network_mode: host` so the containers can keep using the project’s localhost-only database and gateway restrictions.
+The PostgreSQL volume is persisted between runs. To rerun first-run initialization from an empty database, remove the Compose PostgreSQL volume before restarting.
 
-5. Create and seed the local AdventureWorks demo database.
+### Run Ollama in Compose
+
+An optional `ollama` profile keeps all model infrastructure inside Docker. Set the internal endpoint in `.env`, start the model service, pull the models, and then start the application services:
 
 ~~~bash
-psql -U postgres -c 'CREATE DATABASE "AdventureWorks";'
-psql -v ON_ERROR_STOP=1 -U postgres -d AdventureWorks -f db/bootstrap.sql
+# Add to .env:
+# OLLAMA_HOST=http://ollama:11434
+
+docker compose --profile ollama up -d ollama
+docker compose --profile ollama exec ollama ollama pull nomic-embed-text
+docker compose --profile ollama exec ollama ollama pull qwen2.5-coder:7b
+docker compose --profile ollama up --build
 ~~~
 
-The bootstrap is repeatable and resets only the demo `person`, `humanresources`, `production`, and `sales` schemas. See [db/README.md](db/README.md) for scope and smoke-test details.
+The database bootstrap is repeatable and resets only the demo `person`, `humanresources`, `production`, and `sales` schemas. See [db/README.md](db/README.md) for manual native-PostgreSQL usage and smoke-test details.
 
 ## Usage
 

@@ -3,7 +3,20 @@ from unittest.mock import Mock, call, patch
 
 import psycopg2
 
+import config
 import database
+
+
+class DatabaseHostConfigurationTests(unittest.TestCase):
+    def test_parse_host_allowlist_normalizes_and_deduplicates_values(self) -> None:
+        self.assertEqual(
+            config.parse_host_allowlist(" postgres, DB.INTERNAL,postgres "),
+            {"postgres", "db.internal"},
+        )
+
+    def test_parse_host_allowlist_returns_empty_set_for_missing_value(self) -> None:
+        self.assertEqual(config.parse_host_allowlist(None), set())
+        self.assertEqual(config.parse_host_allowlist(""), set())
 
 
 class DatabaseConnectionTests(unittest.TestCase):

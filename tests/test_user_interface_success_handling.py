@@ -22,6 +22,17 @@ class UserInterfaceSuccessHandlingTests(unittest.TestCase):
 
         self.assertEqual(timeout, (5.0, 240.0))
 
+    def test_gateway_url_accepts_explicit_compose_service_host(self):
+        with patch.dict(os.environ, {"GATEWAY_ALLOWED_HOSTS": "gateway"}, clear=True):
+            self.assertTrue(
+                user_interface.is_allowed_gateway_url("http://gateway:8000/api/v1/query")
+            )
+
+    def test_gateway_url_rejects_lookalike_local_host(self):
+        self.assertFalse(
+            user_interface.is_allowed_gateway_url("http://127.0.0.1.attacker.example/api/v1/query")
+        )
+
     def test_resolve_gateway_url_prefers_an_endpoint_that_accepts_queries(self):
         good_response = Mock()
         good_response.status_code = 200

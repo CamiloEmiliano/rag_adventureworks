@@ -64,6 +64,14 @@ def resolve_gateway_port(requested_port: int = 8000) -> int:
     return candidate
 
 
+def resolve_gateway_host() -> str:
+    """Return the configured bind host from a constrained local/container set."""
+    configured_host = os.environ.get("GATEWAY_BIND_HOST", "127.0.0.1").strip()
+    if configured_host not in {"127.0.0.1", "0.0.0.0"}:
+        return "127.0.0.1"
+    return configured_host
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Bootstrap the schema catalog and vector weights at startup."""
@@ -268,6 +276,7 @@ async def handle_query_ingress(
 if __name__ == "__main__":
     import uvicorn
 
+    host = resolve_gateway_host()
     port = resolve_gateway_port()
-    print(f"Starting gateway on http://127.0.0.1:{port}")
-    uvicorn.run(app, host="127.0.0.1", port=port)
+    print(f"Starting gateway on http://{host}:{port}")
+    uvicorn.run(app, host=host, port=port)

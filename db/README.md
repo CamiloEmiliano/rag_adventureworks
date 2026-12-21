@@ -50,4 +50,4 @@ psql -v ON_ERROR_STOP=1 -U postgres -d AdventureWorks -f db/smoke_test.sql
 
 ## Docker Initialization
 
-The scripts in `db/init/` are named for PostgreSQL's `/docker-entrypoint-initdb.d` convention. They are applied in lexical order when mounted into a fresh PostgreSQL container. The container integration is added in the next deployment phase.
+The scripts in `db/init/` are mounted into the Compose PostgreSQL service at `/docker-entrypoint-initdb.d` and applied in lexical order when the named database volume is first created. Recreating the volume is destructive and reruns the initialization scripts.
