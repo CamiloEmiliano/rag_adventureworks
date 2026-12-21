@@ -8,8 +8,17 @@ from protocols import (
     ContextEnrichmentProvider,
     DatabaseExecutionProvider,
     DatabaseRow,
+    SchemaRecord,
     SchemaRetrievalProvider,
     SqlGenerationProvider,
+)
+from retry_policy import (
+    DEFAULT_QUERY_RETRY_POLICY,
+    QueryAmbiguityError,
+    QueryFailureKind,
+    QueryRetryPolicy,
+    RetryAction,
+    RetryStage,
 )
 
 
@@ -26,6 +35,7 @@ class QueryService:
         base_top_k: int = TOP_K_TABLES,
         analytics_route: str = INTENT_ANALYTICS,
         result_limit: int = 25,
+        retry_policy: QueryRetryPolicy | None = None,
     ) -> None:
         self.schema_retriever = schema_retriever
         self.sql_generator = sql_generator
@@ -34,9 +44,97 @@ class QueryService:
         self.base_top_k = base_top_k
         self.analytics_route = analytics_route
         self.result_limit = result_limit
+        self.retry_policy = retry_policy or DEFAULT_QUERY_RETRY_POLICY
 
     def process_analytics(self, request: QueryPayload, query_id: str) -> StandardResponse:
-        """Process one analytics request and return the characterized API response."""
+        """Process one analytics request under explicit retry and terminal-state policy."""
+        try:
+            enriched_prompt = self._build_enriched_prompt(request)
+        except QueryAmbiguityError as error:
+            decision = self.retry_policy.decide(
+                QueryFailureKind.AMBIGUITY,
+                stage=RetryStage.RETRIEVAL,
+            )
+            if decision.action is RetryAction.CLARIFY:
+                return self._clarification_response(request, query_id, error.clarification)
+            raise
+
+        schema_retriever = self.schema_retriever
+        if schema_retriever is None:
+            raise RuntimeError("Schema vector retrieval index is offline.")
+
+        initial_top_k = self.retry_policy.initial_top_k(self.base_top_k)
+        matched_schemas = schema_retriever.retrieve_top_tables(
+            enriched_prompt,
+            top_k=initial_top_k,
+        )
+        compiled_sql, failure_kind = self._generate_sql_with_policy(
+            enriched_prompt,
+            initial_top_k,
+            matched_schemas,
+            schema_retriever,
+        )
+        if compiled_sql is None:
+            return self._generation_failure_response(
+                request,
+                query_id,
+                failure_kind or QueryFailureKind.TERMINAL_EXHAUSTION,
+            )
+
+        columns, data_records = self.database_executor(compiled_sql)
+        if columns is not None:
+            return self._success_response(
+                request,
+                query_id,
+                compiled_sql,
+                self._format_rows(columns, cast(list[DatabaseRow], data_records)),
+            )
+
+        execution_decision = self.retry_policy.decide(
+            QueryFailureKind.SQL_EXECUTION,
+            stage=RetryStage.EXECUTION,
+            correction_attempts=0,
+        )
+        if execution_decision.action is not RetryAction.RETRY_CORRECTED_SQL:
+            return self._execution_failure_response(request, query_id, compiled_sql)
+
+        corrective_prompt = self._build_corrective_prompt(enriched_prompt, compiled_sql)
+        try:
+            corrected_sql = self.sql_generator(
+                corrective_prompt,
+                matched_schemas,
+                full_catalog_tables=list(schema_retriever.catalog.values()),
+            )
+        except RuntimeError as error:
+            self.retry_policy.decide(
+                self.retry_policy.classify_generation_error(error),
+                stage=RetryStage.CORRECTION,
+                generation_attempts=1,
+                correction_attempts=1,
+            )
+            return self._execution_failure_response(request, query_id, compiled_sql)
+
+        retry_columns, retry_records = self.database_executor(corrected_sql)
+        if retry_columns is not None:
+            return self._corrected_success_response(
+                request,
+                query_id,
+                corrected_sql,
+                self._format_rows(
+                    retry_columns,
+                    cast(list[DatabaseRow], retry_records),
+                ),
+            )
+
+        self.retry_policy.decide(
+            QueryFailureKind.SQL_EXECUTION,
+            stage=RetryStage.EXECUTION,
+            correction_attempts=1,
+        )
+        return self._execution_failure_response(request, query_id, corrected_sql)
+
+    def _build_enriched_prompt(self, request: QueryPayload) -> str:
+        """Resolve one request into deterministic schema and domain context."""
         rewritten_query = self.context_enricher.rewrite_conversational_query(
             current_prompt=request.prompt,
             chat_history=request.history or [],
@@ -44,104 +142,137 @@ class QueryService:
         target_query = self.context_enricher.normalize_business_terms(rewritten_query)
         temporal_context = self.context_enricher.get_temporal_context()
         domain_hints = self.context_enricher.fetch_domain_guidance_hints(target_query)
-        enriched_prompt = (
-            f"{temporal_context}\n{domain_hints}\nNormalized User Question: {target_query}"
-        )
+        return f"{temporal_context}\n{domain_hints}\nNormalized User Question: {target_query}"
 
-        schema_retriever = self.schema_retriever
-        if schema_retriever is None:
-            raise RuntimeError("Schema vector retrieval index is offline.")
+    def _generate_sql_with_policy(
+        self,
+        enriched_prompt: str,
+        initial_top_k: int,
+        initial_schemas: list[SchemaRecord],
+        schema_retriever: SchemaRetrievalProvider,
+    ) -> tuple[str | None, QueryFailureKind | None]:
+        """Generate once or broaden retrieval once according to the retry policy."""
+        schema_candidates = initial_schemas
+        for attempt_number in range(1, self.retry_policy.generation_attempt_limit + 1):
+            if not self.retry_policy.has_sufficient_schema(len(schema_candidates)):
+                decision = self.retry_policy.decide(
+                    QueryFailureKind.RETRIEVAL_INSUFFICIENCY,
+                    stage=RetryStage.RETRIEVAL,
+                )
+                if decision.action is RetryAction.ABSTAIN:
+                    return None, QueryFailureKind.RETRIEVAL_INSUFFICIENCY
+                return None, QueryFailureKind.TERMINAL_EXHAUSTION
 
-        base_top_k = max(self.base_top_k, 8)
-        matched_schemas = schema_retriever.retrieve_top_tables(
-            enriched_prompt,
-            top_k=base_top_k,
-        )
-
-        try:
-            compiled_sql = self.sql_generator(
-                enriched_prompt,
-                matched_schemas,
-                full_catalog_tables=list(schema_retriever.catalog.values()),
-            )
-        except RuntimeError:
-            retry_top_k = max(base_top_k + 7, 15)
-            expanded_schemas = schema_retriever.retrieve_top_tables(
-                enriched_prompt,
-                top_k=retry_top_k,
-            )
             try:
-                compiled_sql = self.sql_generator(
+                return (
+                    self.sql_generator(
+                        enriched_prompt,
+                        schema_candidates,
+                        full_catalog_tables=list(schema_retriever.catalog.values()),
+                    ),
+                    None,
+                )
+            except RuntimeError as error:
+                failure_kind = self.retry_policy.classify_generation_error(error)
+                decision = self.retry_policy.decide(
+                    failure_kind,
+                    stage=RetryStage.GENERATION,
+                    generation_attempts=attempt_number,
+                )
+                if decision.action is not RetryAction.RETRY_WITH_BROADER_RETRIEVAL:
+                    return None, failure_kind
+                schema_candidates = schema_retriever.retrieve_top_tables(
                     enriched_prompt,
-                    expanded_schemas,
-                    full_catalog_tables=list(schema_retriever.catalog.values()),
+                    top_k=self.retry_policy.expanded_top_k(initial_top_k),
                 )
-            except RuntimeError:
-                return StandardResponse(
-                    query_id=query_id,
-                    session_id=request.session_id,
-                    status="SQL Generation Error",
-                    route=self.analytics_route,
-                    payload={
-                        "generated_sql": None,
-                        "execution_error": "SQL generation failed.",
-                    },
-                )
+        return None, QueryFailureKind.TERMINAL_EXHAUSTION
 
-        columns, data_records = self.database_executor(compiled_sql)
-        if columns is None:
-            corrective_prompt = (
-                f"{enriched_prompt}\n"
-                "Previous SQL failed during PostgreSQL compilation/execution. "
-                "The query violated execution constraints or failed database validation. "
-                "Failed SQL:\n"
-                f"{compiled_sql}\n"
-                "Regenerate a corrected SQL query that fixes the error and remains "
-                "within the provided schemas."
-            )
-            try:
-                corrected_sql = self.sql_generator(
-                    corrective_prompt,
-                    matched_schemas,
-                    full_catalog_tables=list(schema_retriever.catalog.values()),
-                )
-                retry_columns, retry_records = self.database_executor(corrected_sql)
-                if retry_columns is not None:
-                    formatted_retry_rows = self._format_rows(
-                        retry_columns,
-                        cast(list[DatabaseRow], retry_records),
-                    )
-                    return StandardResponse(
-                        query_id=query_id,
-                        session_id=request.session_id,
-                        status="Query executed successfully after automatic correction.",
-                        route=self.analytics_route,
-                        payload={
-                            "generated_sql": corrected_sql,
-                            "execution_results": formatted_retry_rows[: self.result_limit],
-                            "total_records": len(formatted_retry_rows),
-                            "auto_corrected": True,
-                        },
-                    )
-                compiled_sql = corrected_sql
-            except RuntimeError:
-                pass
+    @staticmethod
+    def _build_corrective_prompt(enriched_prompt: str, compiled_sql: str) -> str:
+        """Build the characterized one-pass database correction prompt."""
+        return (
+            f"{enriched_prompt}\n"
+            "Previous SQL failed during PostgreSQL compilation/execution. "
+            "The query violated execution constraints or failed database validation. "
+            "Failed SQL:\n"
+            f"{compiled_sql}\n"
+            "Regenerate a corrected SQL query that fixes the error and remains "
+            "within the provided schemas."
+        )
 
+    def _clarification_response(
+        self,
+        request: QueryPayload,
+        query_id: str,
+        clarification: str,
+    ) -> StandardResponse:
+        """Return one clarification without generating or executing SQL."""
+        return StandardResponse(
+            query_id=query_id,
+            session_id=request.session_id,
+            status="Clarification required.",
+            route=self.analytics_route,
+            payload={"clarification": clarification},
+        )
+
+    def _generation_failure_response(
+        self,
+        request: QueryPayload,
+        query_id: str,
+        failure_kind: QueryFailureKind,
+    ) -> StandardResponse:
+        """Return a sanitized terminal response for bounded generation failure."""
+        if failure_kind in {
+            QueryFailureKind.RETRIEVAL_INSUFFICIENCY,
+            QueryFailureKind.SCHEMA_VALIDATION,
+        }:
             return StandardResponse(
                 query_id=query_id,
                 session_id=request.session_id,
-                status="SQL Execution Error",
+                status="Insufficient schema context.",
                 route=self.analytics_route,
                 payload={
-                    "generated_sql": compiled_sql,
-                    "execution_error": "SQL execution failed.",
+                    "generated_sql": None,
+                    "execution_error": "Insufficient schema context.",
                 },
             )
-
-        formatted_rows = self._format_rows(
-            columns,
-            cast(list[DatabaseRow], data_records),
+        return StandardResponse(
+            query_id=query_id,
+            session_id=request.session_id,
+            status="SQL Generation Error",
+            route=self.analytics_route,
+            payload={
+                "generated_sql": None,
+                "execution_error": "SQL generation failed.",
+            },
         )
+
+    def _execution_failure_response(
+        self,
+        request: QueryPayload,
+        query_id: str,
+        compiled_sql: str,
+    ) -> StandardResponse:
+        """Return the characterized sanitized execution failure response."""
+        return StandardResponse(
+            query_id=query_id,
+            session_id=request.session_id,
+            status="SQL Execution Error",
+            route=self.analytics_route,
+            payload={
+                "generated_sql": compiled_sql,
+                "execution_error": "SQL execution failed.",
+            },
+        )
+
+    def _success_response(
+        self,
+        request: QueryPayload,
+        query_id: str,
+        compiled_sql: str,
+        formatted_rows: list[dict[str, object]],
+    ) -> StandardResponse:
+        """Return the standard successful execution response."""
         return StandardResponse(
             query_id=query_id,
             session_id=request.session_id,
@@ -151,6 +282,27 @@ class QueryService:
                 "generated_sql": compiled_sql,
                 "execution_results": formatted_rows[: self.result_limit],
                 "total_records": len(formatted_rows),
+            },
+        )
+
+    def _corrected_success_response(
+        self,
+        request: QueryPayload,
+        query_id: str,
+        corrected_sql: str,
+        formatted_rows: list[dict[str, object]],
+    ) -> StandardResponse:
+        """Return the characterized successful auto-correction response."""
+        return StandardResponse(
+            query_id=query_id,
+            session_id=request.session_id,
+            status="Query executed successfully after automatic correction.",
+            route=self.analytics_route,
+            payload={
+                "generated_sql": corrected_sql,
+                "execution_results": formatted_rows[: self.result_limit],
+                "total_records": len(formatted_rows),
+                "auto_corrected": True,
             },
         )
 

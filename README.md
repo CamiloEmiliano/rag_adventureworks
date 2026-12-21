@@ -197,6 +197,8 @@ The current Ollama client, embedding functions, `SchemaRetriever`, database harv
 
 `src/query_service.py` owns analytics orchestration: conversational rewriting, business-term enrichment, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`.
 
+`src/retry_policy.py` centralizes the Phase 16 attempt budgets and failure classes. Input rejection and ambiguity never trigger SQL generation; insufficient retrieval abstains; schema/model generation receives one broader-retrieval retry after the initial attempt; generated SQL receives up to three in-call schema-repair attempts; database execution receives one correction pass. Exhausted states return sanitized terminal responses, while unexpected adapter faults still propagate to the gateway's 500 boundary.
+
 ~~~bash
 GATEWAY_PORT=8001 python3 src/api_gateway.py
 ~~~
@@ -300,6 +302,7 @@ txt2sql_adventureworks/
 │   ├── protocols.py
 │   ├── query_service.py
 │   ├── retriever.py
+│   ├── retry_policy.py
 │   ├── router.py
 │   ├── semantic_layer/
 │   │   ├── __init__.py

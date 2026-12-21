@@ -5,6 +5,12 @@ import ollama
 
 from config import LLM_MODEL
 from protocols import SchemaRecord
+from retry_policy import (
+    DEFAULT_QUERY_RETRY_POLICY,
+    ModelGenerationError,
+    SchemaValidationGenerationError,
+    SqlGenerationError,
+)
 
 if TYPE_CHECKING:
     from protocols import SchemaSqlValidator, SemanticSqlValidator, SqlGenerationProvider
@@ -498,7 +504,7 @@ Strict Execution Rules:
             {"role": "user", "content": enriched_query},
         ]
 
-        max_attempts = 3
+        max_attempts = DEFAULT_QUERY_RETRY_POLICY.schema_repair_attempt_limit
         last_cleaned_sql = ""
         for attempt in range(max_attempts):
             response = ollama.chat(
@@ -522,7 +528,7 @@ Strict Execution Rules:
                 return last_cleaned_sql
             except ValueError as validation_error:
                 if attempt == max_attempts - 1:
-                    raise RuntimeError(
+                    raise SchemaValidationGenerationError(
                         "SQL generation produced schema-invalid SQL after retries. "
                         f"Last validation error: {validation_error}. "
                         f"Last SQL: {last_cleaned_sql}"
@@ -545,9 +551,11 @@ Strict Execution Rules:
                     ]
                 )
 
-        raise RuntimeError("SQL generation exhausted all attempts without a result.")
+        raise ModelGenerationError("SQL generation exhausted all attempts without a result.")
+    except SqlGenerationError:
+        raise
     except Exception as e:
-        raise RuntimeError(f"SQL Generation Failure via Ollama interface: {e}") from e
+        raise ModelGenerationError(f"SQL Generation Failure via Ollama interface: {e}") from e
 
 
 if TYPE_CHECKING:

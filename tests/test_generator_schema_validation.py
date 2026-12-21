@@ -1,6 +1,12 @@
 import unittest
+from unittest.mock import patch
 
 import generator
+from retry_policy import (
+    ModelGenerationError,
+    QueryRetryPolicy,
+    SchemaValidationGenerationError,
+)
 
 
 class GeneratorSchemaValidationTests(unittest.TestCase):
@@ -219,6 +225,41 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
         )
 
         generator.validate_sql_semantics(self.edge_prompt, sql)
+
+    @patch("generator.ollama.chat", side_effect=RuntimeError("ollama is offline"))
+    def test_generate_postgres_sql_classifies_model_failure(self, ollama_chat):
+        with self.assertRaises(ModelGenerationError) as error:
+            generator.generate_postgres_sql("List recent orders", self.retrieved_tables)
+
+        self.assertIn("Ollama interface", str(error.exception))
+        self.assertIsInstance(error.exception, RuntimeError)
+        ollama_chat.assert_called_once()
+
+    @patch(
+        "generator.ollama.chat",
+        return_value={"message": {"content": "SELECT sod.missing FROM sales.salesorderdetail sod"}},
+    )
+    def test_generate_postgres_sql_classifies_schema_validation_exhaustion(self, ollama_chat):
+        with self.assertRaises(SchemaValidationGenerationError) as error:
+            generator.generate_postgres_sql("List recent orders", self.retrieved_tables)
+
+        self.assertIn("schema-invalid SQL", str(error.exception))
+        self.assertIsInstance(error.exception, RuntimeError)
+        self.assertEqual(ollama_chat.call_count, 3)
+
+    @patch(
+        "generator.DEFAULT_QUERY_RETRY_POLICY",
+        QueryRetryPolicy(schema_repair_attempt_limit=2),
+    )
+    @patch(
+        "generator.ollama.chat",
+        return_value={"message": {"content": "SELECT sod.missing FROM sales.salesorderdetail sod"}},
+    )
+    def test_generate_postgres_sql_uses_shared_schema_repair_budget(self, ollama_chat):
+        with self.assertRaises(SchemaValidationGenerationError):
+            generator.generate_postgres_sql("List recent orders", self.retrieved_tables)
+
+        self.assertEqual(ollama_chat.call_count, 2)
 
     def test_clean_llm_output_normalizes_unicode_comparators(self):
         cleaned = generator.clean_llm_output("SELECT * FROM foo WHERE rank ≤ 3 AND score ≥ 10")

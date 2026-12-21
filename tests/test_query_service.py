@@ -3,6 +3,12 @@ from unittest.mock import Mock, call
 
 from models import QueryPayload
 from query_service import QueryService
+from retry_policy import (
+    ModelGenerationError,
+    QueryAmbiguityError,
+    QueryRetryPolicy,
+    SchemaValidationGenerationError,
+)
 
 
 class QueryServiceTests(unittest.TestCase):
@@ -75,6 +81,43 @@ class QueryServiceTests(unittest.TestCase):
         )
         self.executor.assert_called_once_with("SELECT salesorderid FROM sales.salesorderheader")
 
+    def test_process_analytics_clarifies_ambiguity_without_retrying(self) -> None:
+        self.enricher.rewrite_conversational_query.side_effect = QueryAmbiguityError(
+            "Specify whether quantity means units sold or inventory on hand."
+        )
+
+        response = self.service.process_analytics(self.request, "query-123")
+
+        self.assertEqual(response.status, "Clarification required.")
+        self.assertEqual(
+            response.payload,
+            {"clarification": "Specify whether quantity means units sold or inventory on hand."},
+        )
+        self.retriever.retrieve_top_tables.assert_not_called()
+        self.generator.assert_not_called()
+        self.executor.assert_not_called()
+
+    def test_process_analytics_abstains_when_initial_retrieval_is_empty(self) -> None:
+        self.retriever.retrieve_top_tables.return_value = []
+
+        response = self.service.process_analytics(self.request, "query-123")
+
+        self.assertEqual(response.status, "Insufficient schema context.")
+        self.assertEqual(response.payload["execution_error"], "Insufficient schema context.")
+        self.generator.assert_not_called()
+        self.executor.assert_not_called()
+
+    def test_process_analytics_abstains_when_broader_retrieval_is_empty(self) -> None:
+        self.generator.side_effect = ModelGenerationError("first model failure")
+        self.retriever.retrieve_top_tables.side_effect = [[self.schema], []]
+
+        response = self.service.process_analytics(self.request, "query-123")
+
+        self.assertEqual(response.status, "Insufficient schema context.")
+        self.generator.assert_called_once()
+        self.assertEqual(self.retriever.retrieve_top_tables.call_count, 2)
+        self.executor.assert_not_called()
+
     def test_process_analytics_retries_generation_with_broader_schema(self) -> None:
         self.generator.side_effect = [
             RuntimeError("first schema set was incomplete"),
@@ -111,13 +154,44 @@ class QueryServiceTests(unittest.TestCase):
         )
 
     def test_process_analytics_returns_generation_error_after_retry(self) -> None:
-        self.generator.side_effect = RuntimeError("schema validation failed")
+        self.generator.side_effect = ModelGenerationError("model failure")
 
         response = self.service.process_analytics(self.request, "query-123")
 
         self.assertEqual(response.status, "SQL Generation Error")
         self.assertIsNone(response.payload["generated_sql"])
         self.assertEqual(response.payload["execution_error"], "SQL generation failed.")
+        self.assertEqual(self.generator.call_count, 2)
+        self.executor.assert_not_called()
+
+    def test_process_analytics_respects_custom_generation_attempt_limit(self) -> None:
+        policy = QueryRetryPolicy(generation_attempt_limit=1)
+        service = QueryService(
+            schema_retriever=self.retriever,
+            sql_generator=self.generator,
+            database_executor=self.executor,
+            context_enricher=self.enricher,
+            retry_policy=policy,
+        )
+        self.generator.side_effect = ModelGenerationError("model failure")
+
+        response = service.process_analytics(self.request, "query-123")
+
+        self.assertEqual(response.status, "SQL Generation Error")
+        self.generator.assert_called_once()
+        self.retriever.retrieve_top_tables.assert_called_once()
+        self.executor.assert_not_called()
+
+    def test_process_analytics_abstains_after_schema_validation_exhaustion(self) -> None:
+        self.generator.side_effect = SchemaValidationGenerationError(
+            "required join columns remain unavailable"
+        )
+
+        response = self.service.process_analytics(self.request, "query-123")
+
+        self.assertEqual(response.status, "Insufficient schema context.")
+        self.assertIsNone(response.payload["generated_sql"])
+        self.assertEqual(response.payload["execution_error"], "Insufficient schema context.")
         self.assertEqual(self.generator.call_count, 2)
         self.executor.assert_not_called()
 

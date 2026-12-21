@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 
 import api_gateway
+from retry_policy import QueryAmbiguityError
 
 
 class GatewayRequestCharacterizationTests(unittest.TestCase):
@@ -88,6 +89,59 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
             messages=[{"role": "user", "content": "Hello, how are you?"}],
         )
         self.retriever.retrieve_top_tables.assert_not_called()
+
+    @patch.object(
+        api_gateway.QueryRouterEngine,
+        "classify_intent",
+        return_value=api_gateway.INTENT_ANALYTICS,
+    )
+    def test_analytics_route_returns_sanitized_clarification(self, _) -> None:
+        with (
+            patch.object(
+                api_gateway.ContextEnrichmentEngine,
+                "rewrite_conversational_query",
+                side_effect=QueryAmbiguityError(
+                    "Specify whether quantity means sold units or inventory."
+                ),
+            ),
+            patch("api_gateway.generate_postgres_sql") as generate_sql,
+        ):
+            response = self.post_query("Show quantity by product")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "Clarification required.")
+        self.assertEqual(
+            response.json()["payload"],
+            {"clarification": "Specify whether quantity means sold units or inventory."},
+        )
+        self.retriever.retrieve_top_tables.assert_not_called()
+        generate_sql.assert_not_called()
+
+    @patch("api_gateway.generate_postgres_sql")
+    @patch.object(
+        api_gateway.QueryRouterEngine,
+        "classify_intent",
+        return_value=api_gateway.INTENT_ANALYTICS,
+    )
+    def test_analytics_route_abstains_when_no_schema_candidates_match(
+        self,
+        _,
+        generate_sql,
+    ) -> None:
+        self.retriever.retrieve_top_tables.return_value = []
+
+        response = self.post_query("Show an unavailable concept")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "Insufficient schema context.")
+        self.assertEqual(
+            response.json()["payload"],
+            {
+                "generated_sql": None,
+                "execution_error": "Insufficient schema context.",
+            },
+        )
+        generate_sql.assert_not_called()
 
     @patch("api_gateway.QueryService")
     @patch.object(
