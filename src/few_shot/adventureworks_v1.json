@@ -1,0 +1,157 @@
+{
+  "version": "1.0.0",
+  "description": "Validated AdventureWorks question-to-SQL examples for later bounded few-shot retrieval.",
+  "examples": [
+    {
+      "id": "departments_by_group",
+      "categories": ["simple_filter"],
+      "question": "List the departments in the Research and Development group.",
+      "sql": "SELECT department.departmentid, department.name FROM humanresources.department AS department WHERE department.groupname = 'Research and Development' ORDER BY department.name",
+      "description": "Demonstrates a direct equality filter and deterministic ordering on one table.",
+      "tags": ["department", "filter", "research and development"],
+      "required_relations": ["humanresources.department"],
+      "expected_output_columns": ["departmentid", "name"]
+    },
+    {
+      "id": "current_employee_identities",
+      "categories": ["join"],
+      "question": "List current employees with their names and job titles.",
+      "sql": "SELECT identity.firstname, identity.lastname, employee.jobtitle, employee.hiredate FROM humanresources.employee AS employee JOIN person.person AS identity ON identity.businessentityid = employee.businessentityid WHERE employee.currentflag = TRUE ORDER BY identity.lastname, identity.firstname",
+      "description": "Demonstrates the required employee-to-person identity join before projecting names.",
+      "tags": ["employee", "person", "identity", "join"],
+      "required_relations": ["humanresources.employee", "person.person"],
+      "required_relationships": ["employee_businessentityid_fkey"],
+      "required_join_paths": ["employee_identity"],
+      "expected_output_columns": ["firstname", "lastname", "jobtitle", "hiredate"]
+    },
+    {
+      "id": "current_employee_departments",
+      "categories": ["join"],
+      "question": "Which employees belong to the Sales department, and when did their current assignment start?",
+      "sql": "SELECT identity.firstname, identity.lastname, department.name AS department_name, assignment.startdate FROM humanresources.employeedepartmenthistory AS assignment JOIN humanresources.employee AS employee ON employee.businessentityid = assignment.businessentityid JOIN person.person AS identity ON identity.businessentityid = employee.businessentityid JOIN humanresources.department AS department ON department.departmentid = assignment.departmentid WHERE department.name = 'Sales' AND assignment.enddate IS NULL ORDER BY assignment.startdate, identity.lastname, identity.firstname",
+      "description": "Demonstrates an effective-dated bridge table with employee and department joins.",
+      "tags": ["employee", "department", "effective dated", "current assignment"],
+      "required_relations": ["humanresources.employeedepartmenthistory", "humanresources.employee", "humanresources.department", "person.person"],
+      "required_relationships": ["employeedepartmenthistory_businessentityid_fkey", "employeedepartmenthistory_departmentid_fkey", "employee_businessentityid_fkey"],
+      "required_join_paths": ["employee_department"],
+      "expected_output_columns": ["firstname", "lastname", "department_name", "startdate"]
+    },
+    {
+      "id": "revenue_by_territory_2013",
+      "categories": ["aggregation", "date_window"],
+      "question": "What discount-adjusted revenue did each sales territory generate in 2013?",
+      "sql": "SELECT territory.name AS territory_name, SUM(detail.orderqty * detail.unitprice * (1 - detail.unitpricediscount)) AS revenue FROM sales.salesorderheader AS header JOIN sales.salesorderdetail AS detail ON detail.salesorderid = header.salesorderid JOIN sales.salesterritory AS territory ON territory.territoryid = header.territoryid WHERE header.orderdate >= DATE '2013-01-01' AND header.orderdate < DATE '2014-01-01' GROUP BY territory.name ORDER BY revenue DESC",
+      "description": "Demonstrates canonical order-line revenue, the order-date role, and territory grouping.",
+      "tags": ["revenue", "territory", "2013", "aggregation"],
+      "required_relations": ["sales.salesorderheader", "sales.salesorderdetail", "sales.salesterritory"],
+      "required_relationships": ["salesorderdetail_salesorderid_fkey", "salesorderheader_territoryid_fkey"],
+      "required_join_paths": ["sales_order_fulfillment"],
+      "expected_output_columns": ["territory_name", "revenue"]
+    },
+    {
+      "id": "orders_in_second_quarter_2013",
+      "categories": ["simple_filter", "date_window"],
+      "question": "Which orders were placed from April through June 2013?",
+      "sql": "SELECT header.salesorderid, header.orderdate, header.customerid, header.totaldue FROM sales.salesorderheader AS header WHERE header.orderdate >= DATE '2013-04-01' AND header.orderdate < DATE '2013-07-01' ORDER BY header.orderdate, header.salesorderid",
+      "description": "Demonstrates a half-open calendar window to avoid boundary and timestamp truncation errors.",
+      "tags": ["orders", "quarter", "date window", "half open range"],
+      "required_relations": ["sales.salesorderheader"],
+      "expected_output_columns": ["salesorderid", "orderdate", "customerid", "totaldue"]
+    },
+    {
+      "id": "top_three_products_by_units_2013",
+      "categories": ["aggregation", "date_window", "ranking"],
+      "question": "Rank the top three products by units sold in 2013, keeping ties.",
+      "sql": "WITH product_units AS (SELECT product.productid, product.name AS product_name, SUM(detail.orderqty) AS units_sold FROM sales.salesorderheader AS header JOIN sales.salesorderdetail AS detail ON detail.salesorderid = header.salesorderid JOIN production.product AS product ON product.productid = detail.productid WHERE header.orderdate >= DATE '2013-01-01' AND header.orderdate < DATE '2014-01-01' GROUP BY product.productid, product.name), ranked_products AS (SELECT productid, product_name, units_sold, DENSE_RANK() OVER (ORDER BY units_sold DESC) AS sales_rank FROM product_units) SELECT product_name, units_sold, sales_rank FROM ranked_products WHERE sales_rank <= 3 ORDER BY sales_rank, product_name",
+      "description": "Demonstrates CTE aggregation and dense ranking while preserving tied products.",
+      "tags": ["ranking", "dense rank", "units sold", "product"],
+      "required_relations": ["sales.salesorderheader", "sales.salesorderdetail", "production.product"],
+      "required_relationships": ["salesorderdetail_salesorderid_fkey", "salesorderdetail_productid_fkey"],
+      "required_join_paths": ["sales_order_fulfillment"],
+      "expected_output_columns": ["product_name", "units_sold", "sales_rank"]
+    },
+    {
+      "id": "northwest_product_revenue_follow_up",
+      "categories": ["aggregation", "date_window", "join", "conversational_follow_up"],
+      "question": "Now show the same metric by product for Northwest only.",
+      "standalone_question": "Show 2013 discount-adjusted revenue by product for the Northwest sales territory.",
+      "conversation_history": [
+        {
+          "role": "user",
+          "content": "Show 2013 revenue by sales territory."
+        },
+        {
+          "role": "assistant",
+          "content": "I grouped discount-adjusted order-line revenue by territory."
+        }
+      ],
+      "sql": "SELECT product.name AS product_name, SUM(detail.orderqty * detail.unitprice * (1 - detail.unitpricediscount)) AS revenue FROM sales.salesorderheader AS header JOIN sales.salesorderdetail AS detail ON detail.salesorderid = header.salesorderid JOIN production.product AS product ON product.productid = detail.productid JOIN sales.salesterritory AS territory ON territory.territoryid = header.territoryid WHERE territory.name = 'Northwest' AND header.orderdate >= DATE '2013-01-01' AND header.orderdate < DATE '2014-01-01' GROUP BY product.name ORDER BY revenue DESC, product.name",
+      "description": "Demonstrates a follow-up question resolved into a fully standalone analytical request before SQL generation.",
+      "tags": ["follow up", "revenue", "product", "territory", "2013"],
+      "required_relations": ["sales.salesorderheader", "sales.salesorderdetail", "production.product", "sales.salesterritory"],
+      "required_relationships": ["salesorderdetail_salesorderid_fkey", "salesorderdetail_productid_fkey", "salesorderheader_territoryid_fkey"],
+      "required_join_paths": ["sales_order_fulfillment"],
+      "expected_output_columns": ["product_name", "revenue"]
+    },
+    {
+      "id": "discounted_unit_revenue_not_list_price",
+      "categories": ["aggregation", "date_window", "edge_case"],
+      "question": "For 2013, compare each product's catalog list price with its average actual discounted unit revenue.",
+      "sql": "SELECT product.name AS product_name, product.listprice, AVG(detail.unitprice * (1 - detail.unitpricediscount)) AS average_discounted_unit_revenue FROM sales.salesorderheader AS header JOIN sales.salesorderdetail AS detail ON detail.salesorderid = header.salesorderid JOIN production.product AS product ON product.productid = detail.productid WHERE header.orderdate >= DATE '2013-01-01' AND header.orderdate < DATE '2014-01-01' GROUP BY product.productid, product.name, product.listprice ORDER BY product.name",
+      "description": "Guards the AdventureWorks edge case that transactional unit price and discount, not catalog list price, define realized unit revenue.",
+      "tags": ["edge case", "list price", "unit price", "discount", "revenue"],
+      "required_relations": ["sales.salesorderheader", "sales.salesorderdetail", "production.product"],
+      "required_relationships": ["salesorderdetail_salesorderid_fkey", "salesorderdetail_productid_fkey"],
+      "required_join_paths": ["sales_order_fulfillment"],
+      "expected_output_columns": ["product_name", "listprice", "average_discounted_unit_revenue"]
+    },
+    {
+      "id": "territory_null_growth_2012_2013",
+      "categories": ["aggregation", "date_window", "edge_case"],
+      "question": "Calculate 2012-to-2013 revenue growth by territory, with null growth when 2012 revenue is zero.",
+      "sql": "WITH territory_revenue AS (SELECT territory.name AS territory_name, SUM(CASE WHEN EXTRACT(YEAR FROM header.orderdate) = 2012 THEN detail.orderqty * detail.unitprice * (1 - detail.unitpricediscount) ELSE 0 END) AS revenue_2012, SUM(CASE WHEN EXTRACT(YEAR FROM header.orderdate) = 2013 THEN detail.orderqty * detail.unitprice * (1 - detail.unitpricediscount) ELSE 0 END) AS revenue_2013 FROM sales.salesorderheader AS header JOIN sales.salesorderdetail AS detail ON detail.salesorderid = header.salesorderid JOIN sales.salesterritory AS territory ON territory.territoryid = header.territoryid WHERE EXTRACT(YEAR FROM header.orderdate) IN (2012, 2013) GROUP BY territory.name) SELECT territory_name, revenue_2012, revenue_2013, (revenue_2013 - revenue_2012) / NULLIF(revenue_2012, 0) AS growth_percent FROM territory_revenue ORDER BY territory_name",
+      "description": "Demonstrates NULL-safe year-over-year growth without replacing an undefined zero-base percentage with zero or infinity.",
+      "tags": ["edge case", "year over year", "null growth", "territory", "revenue"],
+      "required_relations": ["sales.salesorderheader", "sales.salesorderdetail", "sales.salesterritory"],
+      "required_relationships": ["salesorderdetail_salesorderid_fkey", "salesorderheader_territoryid_fkey"],
+      "required_join_paths": ["sales_order_fulfillment"],
+      "expected_output_columns": ["territory_name", "revenue_2012", "revenue_2013", "growth_percent"]
+    },
+    {
+      "id": "territory_products_minimum_twenty_lines",
+      "categories": ["aggregation", "edge_case"],
+      "question": "Which territory-product pairs have at least 20 total order lines across 2012 and 2013?",
+      "sql": "SELECT territory.name AS territory_name, product.name AS product_name, COUNT(*) AS total_order_lines FROM sales.salesorderheader AS header JOIN sales.salesorderdetail AS detail ON detail.salesorderid = header.salesorderid JOIN sales.salesterritory AS territory ON territory.territoryid = header.territoryid JOIN production.product AS product ON product.productid = detail.productid WHERE header.orderdate >= DATE '2012-01-01' AND header.orderdate < DATE '2014-01-01' GROUP BY territory.name, product.name HAVING COUNT(*) >= 20 ORDER BY territory.name, product.name",
+      "description": "Demonstrates a count-based line threshold after joining the four transaction dimensions required for the requested grain.",
+      "tags": ["edge case", "order lines", "having", "territory", "product"],
+      "required_relations": ["sales.salesorderheader", "sales.salesorderdetail", "sales.salesterritory", "production.product"],
+      "required_relationships": ["salesorderdetail_salesorderid_fkey", "salesorderheader_territoryid_fkey", "salesorderdetail_productid_fkey"],
+      "required_join_paths": ["sales_order_fulfillment"],
+      "expected_output_columns": ["territory_name", "product_name", "total_order_lines"]
+    },
+    {
+      "id": "stock_on_hand_by_product_location",
+      "categories": ["aggregation", "join", "edge_case"],
+      "question": "Report stock quantity on hand for each product and storage location.",
+      "sql": "SELECT product.name AS product_name, location.name AS location_name, SUM(inventory.quantity) AS quantity_on_hand FROM production.productinventory AS inventory JOIN production.product AS product ON product.productid = inventory.productid JOIN production.location AS location ON location.locationid = inventory.locationid GROUP BY product.name, location.name ORDER BY product.name, location.name",
+      "description": "Disambiguates physical inventory quantity from transactional units sold while preserving product and location grain.",
+      "tags": ["inventory", "stock", "warehouse", "quantity", "edge case"],
+      "required_relations": ["production.productinventory", "production.product", "production.location"],
+      "required_relationships": ["productinventory_productid_fkey", "productinventory_locationid_fkey"],
+      "required_join_paths": ["inventory_product_location"],
+      "expected_output_columns": ["product_name", "location_name", "quantity_on_hand"]
+    },
+    {
+      "id": "salesperson_quota_attainment",
+      "categories": ["join", "edge_case"],
+      "question": "Which salespeople have quota attainment, and what percentage of quota have they achieved?",
+      "sql": "SELECT identity.firstname, identity.lastname, salesperson.salesquota, salesperson.salesytd, salesperson.salesytd / NULLIF(salesperson.salesquota, 0) AS quota_attainment FROM sales.salesperson AS salesperson JOIN humanresources.employee AS employee ON employee.businessentityid = salesperson.businessentityid JOIN person.person AS identity ON identity.businessentityid = employee.businessentityid WHERE salesperson.salesquota IS NOT NULL ORDER BY quota_attainment DESC NULLS LAST, identity.lastname, identity.firstname",
+      "description": "Uses the person and employee identity chain and protects quota division against null or zero quotas.",
+      "tags": ["salesperson", "quota", "attainment", "identity", "edge case"],
+      "required_relations": ["sales.salesperson", "humanresources.employee", "person.person"],
+      "required_relationships": ["salesperson_businessentityid_fkey", "employee_businessentityid_fkey"],
+      "required_join_paths": ["salesperson_performance"],
+      "expected_output_columns": ["firstname", "lastname", "salesquota", "salesytd", "quota_attainment"]
+    }
+  ]
+}

@@ -12,6 +12,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
 - Multi-turn conversational rewrite to resolve follow-up prompts and pronouns.
 - Deterministic business-term normalization and domain join hints.
+- Versioned, schema-validated few-shot SQL examples kept separate from evaluation holdout prompts.
 - Intent routing between analytics queries and general chat responses.
 - SQL safety controls:
   - Input guardrails against mutation keywords, SQL payloads, and jailbreak patterns.
@@ -190,6 +191,16 @@ To add new business meaning, create the next semantic version, update the loader
 GATEWAY_PORT=8001 python3 src/api_gateway.py
 ~~~
 
+### Curated Few-Shot Examples
+
+The versioned SQL corpus lives in `src/few_shot/adventureworks_v1.json`. Each example declares its capability categories, required relations, relationships, join paths, expected output columns, and standalone question when it represents a conversational follow-up. The examples are validated knowledge only; Phase 28 later controls their retrieval and prompt injection.
+
+Reserved evaluation questions live in the separate `evaluation_holdout_v1.json` manifest. Catalog validation rejects duplicate, undeclared, or holdout-colliding questions. With PostgreSQL running, validate schema references, semantic join paths, read-only SQL, and PostgreSQL explainability in one command:
+
+~~~bash
+make validate-few-shot
+~~~
+
 ### Start the Streamlit UI
 
 Run in a second terminal with the same virtual environment active.
@@ -216,6 +227,7 @@ make format-check
 make typecheck
 make build
 make audit
+make validate-few-shot  # Requires the configured PostgreSQL database
 ~~~
 
 Regenerate both hashed dependency lock files after changing dependencies:
@@ -264,6 +276,12 @@ txt2sql_adventureworks/
 │   ├── database.py
 │   ├── embeddings.py
 │   ├── enrichment.py
+│   ├── few_shot/
+│   │   ├── __init__.py
+│   │   ├── __main__.py
+│   │   ├── adventureworks_v1.json
+│   │   ├── catalog.py
+│   │   └── evaluation_holdout_v1.json
 │   ├── generate_pdf.py
 │   ├── generator.py
 │   ├── guardrails.py

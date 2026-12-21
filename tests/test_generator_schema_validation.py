@@ -60,6 +60,28 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
         self.assertIn("Unknown table reference", str(err.exception))
         self.assertIn("sales.salesperson", str(err.exception))
 
+    def test_validate_sql_references_accepts_schema_and_table_with_same_name(self):
+        sql = (
+            "SELECT identity.firstname "
+            "FROM person.person AS identity "
+            "JOIN humanresources.employee AS employee "
+            "ON identity.businessentityid = employee.businessentityid"
+        )
+        tables = self.retrieved_tables + [
+            {
+                "schema": "person",
+                "table_name": "person",
+                "columns": ["businessentityid (integer)", "firstname (character varying)"],
+            },
+            {
+                "schema": "humanresources",
+                "table_name": "employee",
+                "columns": ["businessentityid (integer)"],
+            },
+        ]
+
+        generator.validate_sql_references(sql, tables)
+
     def test_validate_sql_references_accepts_extract_from_syntax(self):
         sql = (
             "SELECT SUM(sod.orderqty * sod.unitprice * (1 - sod.unitpricediscount)) "

@@ -418,6 +418,8 @@ def _validate_sql_references_internal(
     for match in ALIAS_COLUMN_PATTERN.finditer(main_sql):
         alias = match.group(1).lower()
         column = match.group(2).lower()
+        if alias in allowed_schema_names and f"{alias}.{column}" in allowed_tables:
+            continue
         referenced_table = alias_to_table.get(alias)
         if not referenced_table:
             if alias not in allowed_schema_names:

@@ -1,6 +1,6 @@
 PYTHON ?= .venv/bin/python
 
-.PHONY: install-dev lock test coverage lint format-check typecheck build audit quality
+.PHONY: install-dev lock test coverage lint format-check typecheck build audit quality validate-few-shot
 
 install-dev:
 	$(PYTHON) -m pip install --require-hashes -r requirements-dev.lock.txt
@@ -46,5 +46,8 @@ build:
 audit:
 	$(PYTHON) -m pip_audit --require-hashes -r requirements.lock.txt
 	$(PYTHON) -m pip_audit --require-hashes -r requirements-dev.lock.txt
+
+validate-few-shot:
+	$(PYTHON) -m few_shot
 
 quality: test coverage lint format-check typecheck build audit

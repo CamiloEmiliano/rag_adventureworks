@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "questions": [
+    "Which customers placed the largest number of online orders?",
+    "What average freight amount did each territory pay in the final quarter of 2012?",
+    "Which employees were hired before 2012 and are still assigned to their original department?",
+    "Which red products have never appeared on an order line?",
+    "Which salesperson generated the highest average order total for individual customers?"
+  ]
+}
