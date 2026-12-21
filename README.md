@@ -10,6 +10,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Retrieval-augmented schema selection with embedding similarity.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
 - A thin FastAPI transport layer backed by an injected analytics query service.
+- Pooled PostgreSQL execution with server-side row caps, pagination, independent total counts, and maximum SQL length.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
 - Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
 - Multi-turn conversational rewrite to resolve follow-up prompts and pronouns.
@@ -111,6 +112,10 @@ Expected variables:
 - APP_API_KEY
 - API_AUTH_ENABLED (default: true)
 - DB_QUERY_TIMEOUT_MS (default: 10000)
+- DB_POOL_MIN_SIZE and DB_POOL_MAX_SIZE (pooled connection bounds; defaults: 1 and 5)
+- DB_MAX_QUERY_LENGTH (maximum generated SQL length; default: 20000)
+- DB_MAX_RESULT_ROWS (server-side page cap; default: 1000)
+- DB_DEFAULT_PAGE_SIZE (default execution page size; default: 25)
 - GATEWAY_ALLOWED_HOSTS (extra trusted UI-to-gateway host names, comma-separated)
 - GATEWAY_EXPOSE_PORT (default: `8000`)
 - UI_EXPOSE_PORT (default: `8501`)
@@ -191,13 +196,15 @@ To add new business meaning, create the next semantic version, update the loader
 
 ### Runtime Adapter Protocols
 
-`src/protocols.py` defines the structural boundaries for chat and embedding model clients, embedding functions, schema harvesting and retrieval, SQL generation, the three SQL-validation stages, and read-only database execution. The protocols mirror the current function and object shapes, so they provide replaceable contracts without adding wrapper layers or changing runtime behavior.
+`src/protocols.py` defines the structural boundaries for chat and embedding model clients, embedding functions, schema harvesting and retrieval, SQL generation, the three SQL-validation stages, and legacy or paged read-only database execution. The protocols mirror the current function and object shapes, so they provide replaceable contracts without adding wrapper layers or changing runtime behavior.
 
 The current Ollama client, embedding functions, `SchemaRetriever`, database harvester/executor, and generator validators are checked as conformers in the protocol tests. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
 
 `src/query_service.py` owns analytics orchestration: conversational rewriting, business-term enrichment, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`.
 
 `src/retry_policy.py` centralizes the Phase 16 attempt budgets and failure classes. Input rejection and ambiguity never trigger SQL generation; insufficient retrieval abstains; schema/model generation receives one broader-retrieval retry after the initial attempt; generated SQL receives up to three in-call schema-repair attempts; database execution receives one correction pass. Exhausted states return sanitized terminal responses, while unexpected adapter faults still propagate to the gateway's 500 boundary.
+
+`src/database.py` uses a lazy bounded connection pool and closes it with the FastAPI lifespan. `execute_query_page()` runs a separate count query and wraps the original read-only SQL in a server-side `OFFSET`/`LIMIT`, so no successful path calls `fetchall()`. `QueryService` receives at most its configured page size while retaining the true `total_records` value for the existing API response shape. The older `execute_query()` tuple function remains as a capped compatibility facade.
 
 ~~~bash
 GATEWAY_PORT=8001 python3 src/api_gateway.py

@@ -33,6 +33,11 @@ class AppSettings(BaseSettings):
     postgres_port: int = Field(gt=0, le=65535)
     database_name: str = "AdventureWorks"
     db_query_timeout_ms: int = Field(default=10_000, gt=0)
+    db_pool_min_size: int = Field(default=1, ge=1)
+    db_pool_max_size: int = Field(default=5, ge=1)
+    db_max_query_length: int = Field(default=20_000, gt=0)
+    db_max_result_rows: int = Field(default=1_000, gt=0)
+    db_default_page_size: int = Field(default=25, gt=0)
     db_allowed_hosts: frozenset[str] = DEFAULT_ALLOWED_HOSTS
 
     api_auth_enabled: bool = True
@@ -68,6 +73,10 @@ class AppSettings(BaseSettings):
         """Reject untrusted database hosts and missing credentials."""
         if not self.postgres_pswd.get_secret_value():
             raise ValueError("POSTGRES_PSWD is required")
+        if self.db_pool_min_size > self.db_pool_max_size:
+            raise ValueError("database pool minimum cannot exceed maximum")
+        if self.db_default_page_size > self.db_max_result_rows:
+            raise ValueError("default database page size cannot exceed maximum result rows")
         if self.postgres_host not in self.db_allowed_hosts:
             raise ValueError("database host is not allowed")
         if self.api_auth_enabled and (

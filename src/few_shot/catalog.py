@@ -302,7 +302,7 @@ class FewShotCatalog(BaseModel):
     ) -> FewShotExplainReport:
         """Run EXPLAIN for every trusted read-only example in one read-only transaction."""
         from config import DB_QUERY_TIMEOUT_MS
-        from database import get_db_connection, validate_sql_query
+        from database import get_db_connection, release_db_connection, validate_sql_query
 
         owns_connection = connection is None
         active_connection = connection or get_db_connection()
@@ -346,7 +346,7 @@ class FewShotCatalog(BaseModel):
                         cursor.close()
                 finally:
                     if owns_connection:
-                        active_connection.close()
+                        release_db_connection(active_connection)
 
 
 def normalize_question_text(question: str) -> str:

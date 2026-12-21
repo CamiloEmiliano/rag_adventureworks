@@ -14,6 +14,7 @@ from protocols import (
     DatabaseExecutionProvider,
     EmbeddingModelClient,
     EmbeddingProvider,
+    PagedDatabaseExecutionProvider,
     ReadOnlySqlValidator,
     SchemaCatalogProvider,
     SchemaRecord,
@@ -117,6 +118,7 @@ class ProtocolRuntimeContractTests(unittest.TestCase):
         schema_validator: SchemaSqlValidator = generator.validate_sql_references
         semantic_validator: SemanticSqlValidator = generator.validate_sql_semantics
         execution_provider: DatabaseExecutionProvider = database.execute_query
+        paged_execution_provider: PagedDatabaseExecutionProvider = database.execute_query_page
 
         self.assertIsInstance(catalog_provider, SchemaCatalogProvider)
         self.assertIsInstance(generation_provider, SqlGenerationProvider)
@@ -124,6 +126,7 @@ class ProtocolRuntimeContractTests(unittest.TestCase):
         self.assertIsInstance(schema_validator, SchemaSqlValidator)
         self.assertIsInstance(semantic_validator, SemanticSqlValidator)
         self.assertIsInstance(execution_provider, DatabaseExecutionProvider)
+        self.assertIsInstance(paged_execution_provider, PagedDatabaseExecutionProvider)
 
     def test_callable_protocols_support_minimal_injected_fakes(self) -> None:
         schema_catalog = SchemaCatalog(relations={})

@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from models import (
     ChatTurn,
     ColumnMetadata,
+    DatabaseQueryPage,
     GeneratedSql,
     QueryPayload,
     QueryRoute,
@@ -75,6 +76,32 @@ class DomainModelTests(unittest.TestCase):
     def test_execution_result_rejects_negative_total(self) -> None:
         with self.assertRaises(ValidationError):
             SqlExecutionResult(columns=[], rows=[], total_records=-1)
+
+
+class DatabaseQueryPageTests(unittest.TestCase):
+    def test_tracks_total_count_separately_from_bounded_rows(self) -> None:
+        page = DatabaseQueryPage(
+            columns=["id"],
+            rows=[(index,) for index in range(25)],
+            total_records=250,
+            offset=0,
+            limit=25,
+        )
+
+        self.assertEqual(page.returned_records, 25)
+        self.assertEqual(page.total_records, 250)
+        self.assertTrue(page.has_more)
+
+    def test_last_page_reports_no_more_rows(self) -> None:
+        page = DatabaseQueryPage(
+            columns=["id"],
+            rows=[(249,)],
+            total_records=250,
+            offset=249,
+            limit=25,
+        )
+
+        self.assertFalse(page.has_more)
 
 
 class SchemaCatalogModelTests(unittest.TestCase):

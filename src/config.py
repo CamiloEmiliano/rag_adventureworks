@@ -15,6 +15,11 @@ DB_HOST = SETTINGS.postgres_host
 DB_PORT = str(SETTINGS.postgres_port)
 DB_NAME = SETTINGS.database_name
 DB_QUERY_TIMEOUT_MS = str(SETTINGS.db_query_timeout_ms)
+DB_POOL_MIN_SIZE = SETTINGS.db_pool_min_size
+DB_POOL_MAX_SIZE = SETTINGS.db_pool_max_size
+DB_MAX_QUERY_LENGTH = SETTINGS.db_max_query_length
+DB_MAX_RESULT_ROWS = SETTINGS.db_max_result_rows
+DB_DEFAULT_PAGE_SIZE = SETTINGS.db_default_page_size
 DB_ALLOWED_HOSTS = set(SETTINGS.db_allowed_hosts)
 DB_PARAMS = {
     "dbname": DB_NAME,

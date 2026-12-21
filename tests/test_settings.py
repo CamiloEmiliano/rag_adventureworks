@@ -27,6 +27,11 @@ class AppSettingsTests(unittest.TestCase):
         settings = self.build_settings()
 
         self.assertEqual(settings.postgres_port, 5432)
+        self.assertEqual(settings.db_pool_min_size, 1)
+        self.assertEqual(settings.db_pool_max_size, 5)
+        self.assertEqual(settings.db_max_query_length, 20_000)
+        self.assertEqual(settings.db_max_result_rows, 1_000)
+        self.assertEqual(settings.db_default_page_size, 25)
         self.assertEqual(settings.db_params["password"], "test-password")
         self.assertEqual(settings.api_key, "test-api-key")
         self.assertNotIn("test-password", repr(settings.postgres_pswd))
@@ -66,12 +71,25 @@ class AppSettingsTests(unittest.TestCase):
             {"postgres_port": 0},
             {"postgres_port": 65536},
             {"db_query_timeout_ms": 0},
+            {"db_pool_min_size": 0},
+            {"db_pool_max_size": 0},
+            {"db_max_query_length": 0},
+            {"db_max_result_rows": 0},
+            {"db_default_page_size": 0},
             {"top_k_tables": 0},
         )
 
         for overrides in invalid_values:
             with self.subTest(overrides=overrides), self.assertRaises(ValidationError):
                 self.build_settings(**overrides)
+
+    def test_pool_minimum_cannot_exceed_maximum(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "minimum cannot exceed maximum"):
+            self.build_settings(db_pool_min_size=6, db_pool_max_size=5)
+
+    def test_default_page_size_cannot_exceed_server_cap(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "cannot exceed maximum result rows"):
+            self.build_settings(db_default_page_size=101, db_max_result_rows=100)
 
     def test_project_env_file_takes_precedence_over_home_env_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

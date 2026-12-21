@@ -3,13 +3,14 @@
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
-from models import SchemaCatalog
+from models import DatabaseQueryPage, SchemaCatalog
 
 type ChatMessage = dict[str, str]
 type SchemaRecord = dict[str, Any]
 type DatabaseRow = tuple[Any, ...]
 type DatabaseColumns = list[str]
 type DatabaseExecutionResult = tuple[DatabaseColumns, list[DatabaseRow]] | tuple[None, str]
+type DatabasePageExecutionResult = DatabaseQueryPage | tuple[None, str]
 type ChatModelResponse = Mapping[str, Any]
 type EmbeddingModelResponse = Mapping[str, Any]
 
@@ -155,10 +156,25 @@ class SemanticSqlValidator(Protocol):
 
 @runtime_checkable
 class DatabaseExecutionProvider(Protocol):
-    """Read-only SQL execution boundary with normalized success and failure tuples."""
+    """Legacy read-only SQL execution boundary with normalized tuples."""
 
     def __call__(self, sql_query: str) -> DatabaseExecutionResult:
         """Execute validated SQL or return a sanitized failure message."""
+        ...
+
+
+@runtime_checkable
+class PagedDatabaseExecutionProvider(Protocol):
+    """Bounded SQL execution boundary with independent total-count metadata."""
+
+    def __call__(
+        self,
+        sql_query: str,
+        *,
+        offset: int = 0,
+        limit: int = 25,
+    ) -> DatabasePageExecutionResult:
+        """Return one server-limited page or a sanitized failure message."""
         ...
 
 
@@ -170,6 +186,8 @@ __all__ = [
     "DatabaseColumns",
     "DatabaseExecutionProvider",
     "DatabaseExecutionResult",
+    "DatabasePageExecutionResult",
+    "PagedDatabaseExecutionProvider",
     "DatabaseRow",
     "EmbeddingModelClient",
     "EmbeddingModelResponse",

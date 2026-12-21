@@ -1,13 +1,14 @@
 """Application service for the analytics Text-to-SQL workflow."""
 
-from typing import cast
+from typing import Any, cast
 
-from config import INTENT_ANALYTICS, TOP_K_TABLES
-from models import QueryPayload, StandardResponse
+from config import DB_DEFAULT_PAGE_SIZE, INTENT_ANALYTICS, TOP_K_TABLES
+from models import DatabaseQueryPage, QueryPayload, StandardResponse
 from protocols import (
     ContextEnrichmentProvider,
-    DatabaseExecutionProvider,
+    DatabasePageExecutionResult,
     DatabaseRow,
+    PagedDatabaseExecutionProvider,
     SchemaRecord,
     SchemaRetrievalProvider,
     SqlGenerationProvider,
@@ -30,11 +31,11 @@ class QueryService:
         *,
         schema_retriever: SchemaRetrievalProvider | None,
         sql_generator: SqlGenerationProvider,
-        database_executor: DatabaseExecutionProvider,
+        database_executor: PagedDatabaseExecutionProvider,
         context_enricher: ContextEnrichmentProvider,
         base_top_k: int = TOP_K_TABLES,
         analytics_route: str = INTENT_ANALYTICS,
-        result_limit: int = 25,
+        result_limit: int = DB_DEFAULT_PAGE_SIZE,
         retry_policy: QueryRetryPolicy | None = None,
     ) -> None:
         self.schema_retriever = schema_retriever
@@ -81,14 +82,9 @@ class QueryService:
                 failure_kind or QueryFailureKind.TERMINAL_EXHAUSTION,
             )
 
-        columns, data_records = self.database_executor(compiled_sql)
-        if columns is not None:
-            return self._success_response(
-                request,
-                query_id,
-                compiled_sql,
-                self._format_rows(columns, cast(list[DatabaseRow], data_records)),
-            )
+        page_result = self._execute_page(compiled_sql)
+        if isinstance(page_result, DatabaseQueryPage):
+            return self._success_response(request, query_id, compiled_sql, page_result)
 
         execution_decision = self.retry_policy.decide(
             QueryFailureKind.SQL_EXECUTION,
@@ -114,16 +110,13 @@ class QueryService:
             )
             return self._execution_failure_response(request, query_id, compiled_sql)
 
-        retry_columns, retry_records = self.database_executor(corrected_sql)
-        if retry_columns is not None:
+        corrected_page_result = self._execute_page(corrected_sql)
+        if isinstance(corrected_page_result, DatabaseQueryPage):
             return self._corrected_success_response(
                 request,
                 query_id,
                 corrected_sql,
-                self._format_rows(
-                    retry_columns,
-                    cast(list[DatabaseRow], retry_records),
-                ),
+                corrected_page_result,
             )
 
         self.retry_policy.decide(
@@ -186,6 +179,32 @@ class QueryService:
                     top_k=self.retry_policy.expanded_top_k(initial_top_k),
                 )
         return None, QueryFailureKind.TERMINAL_EXHAUSTION
+
+    def _execute_page(self, sql_query: str) -> DatabasePageExecutionResult:
+        """Execute one bounded page and normalize legacy tuple test adapters."""
+        raw_result = cast(
+            Any,
+            self.database_executor(
+                sql_query,
+                offset=0,
+                limit=self.result_limit,
+            ),
+        )
+        if isinstance(raw_result, DatabaseQueryPage):
+            return raw_result
+        if isinstance(raw_result, tuple) and len(raw_result) == 2:
+            columns, rows_or_error = raw_result
+            if columns is None:
+                return None, cast(str, rows_or_error)
+            rows = cast(list[DatabaseRow], rows_or_error)
+            return DatabaseQueryPage(
+                columns=columns,
+                rows=rows[: self.result_limit],
+                total_records=len(rows),
+                offset=0,
+                limit=self.result_limit,
+            )
+        raise TypeError("Database execution adapter returned an unsupported result type")
 
     @staticmethod
     def _build_corrective_prompt(enriched_prompt: str, compiled_sql: str) -> str:
@@ -270,9 +289,10 @@ class QueryService:
         request: QueryPayload,
         query_id: str,
         compiled_sql: str,
-        formatted_rows: list[dict[str, object]],
+        page: DatabaseQueryPage,
     ) -> StandardResponse:
         """Return the standard successful execution response."""
+        formatted_rows = self._format_rows(page.columns, page.rows)
         return StandardResponse(
             query_id=query_id,
             session_id=request.session_id,
@@ -280,8 +300,8 @@ class QueryService:
             route=self.analytics_route,
             payload={
                 "generated_sql": compiled_sql,
-                "execution_results": formatted_rows[: self.result_limit],
-                "total_records": len(formatted_rows),
+                "execution_results": formatted_rows,
+                "total_records": page.total_records,
             },
         )
 
@@ -290,9 +310,10 @@ class QueryService:
         request: QueryPayload,
         query_id: str,
         corrected_sql: str,
-        formatted_rows: list[dict[str, object]],
+        page: DatabaseQueryPage,
     ) -> StandardResponse:
         """Return the characterized successful auto-correction response."""
+        formatted_rows = self._format_rows(page.columns, page.rows)
         return StandardResponse(
             query_id=query_id,
             session_id=request.session_id,
@@ -300,8 +321,8 @@ class QueryService:
             route=self.analytics_route,
             payload={
                 "generated_sql": corrected_sql,
-                "execution_results": formatted_rows[: self.result_limit],
-                "total_records": len(formatted_rows),
+                "execution_results": formatted_rows,
+                "total_records": page.total_records,
                 "auto_corrected": True,
             },
         )

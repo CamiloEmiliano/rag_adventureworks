@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock, call
 
-from models import QueryPayload
+from models import DatabaseQueryPage, QueryPayload
 from query_service import QueryService
 from retry_policy import (
     ModelGenerationError,
@@ -51,7 +51,13 @@ class QueryServiceTests(unittest.TestCase):
         )
 
     def test_process_analytics_injects_enrichment_retrieval_and_execution(self) -> None:
-        self.executor.return_value = (["salesorderid"], [(index,) for index in range(30)])
+        self.executor.return_value = DatabaseQueryPage(
+            columns=["salesorderid"],
+            rows=[(index,) for index in range(25)],
+            total_records=250,
+            offset=0,
+            limit=25,
+        )
 
         response = self.service.process_analytics(self.request, "query-123")
 
@@ -59,7 +65,7 @@ class QueryServiceTests(unittest.TestCase):
         self.assertEqual(response.session_id, "session-123")
         self.assertEqual(response.status, "Query executed successfully.")
         self.assertEqual(response.route, "ANALYTICS")
-        self.assertEqual(response.payload["total_records"], 30)
+        self.assertEqual(response.payload["total_records"], 250)
         self.assertEqual(len(response.payload["execution_results"]), 25)
         self.enricher.rewrite_conversational_query.assert_called_once_with(
             current_prompt="Compare recent product sales",
@@ -79,7 +85,11 @@ class QueryServiceTests(unittest.TestCase):
             [self.schema],
             full_catalog_tables=[self.schema, self.expanded_schema],
         )
-        self.executor.assert_called_once_with("SELECT salesorderid FROM sales.salesorderheader")
+        self.executor.assert_called_once_with(
+            "SELECT salesorderid FROM sales.salesorderheader",
+            offset=0,
+            limit=25,
+        )
 
     def test_process_analytics_clarifies_ambiguity_without_retrying(self) -> None:
         self.enricher.rewrite_conversational_query.side_effect = QueryAmbiguityError(
@@ -202,7 +212,13 @@ class QueryServiceTests(unittest.TestCase):
         ]
         self.executor.side_effect = [
             (None, "database error"),
-            (["salesorderid"], [(43659,), (43660,)]),
+            DatabaseQueryPage(
+                columns=["salesorderid"],
+                rows=[(43659,), (43660,)],
+                total_records=48,
+                offset=0,
+                limit=25,
+            ),
         ]
 
         response = self.service.process_analytics(self.request, "query-123")
@@ -212,7 +228,8 @@ class QueryServiceTests(unittest.TestCase):
             "Query executed successfully after automatic correction.",
         )
         self.assertTrue(response.payload["auto_corrected"])
-        self.assertEqual(response.payload["total_records"], 2)
+        self.assertEqual(response.payload["total_records"], 48)
+        self.assertEqual(len(response.payload["execution_results"]), 2)
         self.assertEqual(self.executor.call_count, 2)
         corrective_prompt = self.generator.call_args_list[1].args[0]
         self.assertIn("Failed SQL:", corrective_prompt)
@@ -243,7 +260,7 @@ class QueryServiceTests(unittest.TestCase):
 
         self.assertEqual(response.status, "SQL Execution Error")
         self.assertEqual(response.payload["generated_sql"], "SELECT broken")
-        self.executor.assert_called_once_with("SELECT broken")
+        self.executor.assert_called_once_with("SELECT broken", offset=0, limit=25)
 
     def test_process_analytics_reports_offline_retriever_after_enrichment(self) -> None:
         service = QueryService(

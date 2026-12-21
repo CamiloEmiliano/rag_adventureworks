@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from unittest.mock import Mock, patch
 
@@ -5,6 +6,50 @@ from fastapi.testclient import TestClient
 
 import api_gateway
 from retry_policy import QueryAmbiguityError
+
+
+class GatewayLifespanTests(unittest.TestCase):
+    @patch("api_gateway.close_connection_pool")
+    @patch("api_gateway.SchemaRetriever")
+    @patch("api_gateway.get_default_semantic_catalog")
+    @patch("api_gateway.harvest_database_schema")
+    def test_lifespan_closes_pool_after_shutdown(
+        self,
+        harvest_database_schema,
+        get_default_semantic_catalog,
+        schema_retriever,
+        close_connection_pool,
+    ) -> None:
+        harvest_database_schema.return_value = Mock()
+        get_default_semantic_catalog.return_value = Mock()
+
+        async def exercise_lifespan() -> None:
+            async with api_gateway.lifespan(api_gateway.app):
+                self.assertIs(api_gateway.retriever_instance, schema_retriever.return_value)
+
+        previous_retriever = api_gateway.retriever_instance
+        try:
+            asyncio.run(exercise_lifespan())
+        finally:
+            api_gateway.retriever_instance = previous_retriever
+
+        close_connection_pool.assert_called_once_with()
+
+    @patch("api_gateway.close_connection_pool")
+    @patch("api_gateway.harvest_database_schema", side_effect=RuntimeError("db offline"))
+    def test_lifespan_closes_pool_after_startup_failure(
+        self,
+        _,
+        close_connection_pool,
+    ) -> None:
+        async def exercise_lifespan() -> None:
+            async with api_gateway.lifespan(api_gateway.app):
+                self.fail("startup should not complete")
+
+        with self.assertRaisesRegex(RuntimeError, "db offline"):
+            asyncio.run(exercise_lifespan())
+
+        close_connection_pool.assert_called_once_with()
 
 
 class GatewayRequestCharacterizationTests(unittest.TestCase):
@@ -171,7 +216,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         service_kwargs = query_service.call_args.kwargs
         self.assertIs(service_kwargs["schema_retriever"], self.retriever)
         self.assertIs(service_kwargs["sql_generator"], api_gateway.generate_postgres_sql)
-        self.assertIs(service_kwargs["database_executor"], api_gateway.execute_query)
+        self.assertIs(service_kwargs["database_executor"], api_gateway.execute_query_page)
         self.assertIsInstance(
             service_kwargs["context_enricher"],
             api_gateway.ContextEnrichmentEngine,
@@ -183,7 +228,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(delegated_request.prompt, "List recent orders")
         self.assertTrue(delegated_query_id)
 
-    @patch("api_gateway.execute_query")
+    @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -211,9 +256,13 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(payload["payload"]["execution_results"][0], {"salesorderid": 0})
         self.retriever.retrieve_top_tables.assert_called_once()
         generate_sql.assert_called_once()
-        execute_query.assert_called_once_with("SELECT salesorderid FROM sales.salesorderheader")
+        execute_query.assert_called_once_with(
+            "SELECT salesorderid FROM sales.salesorderheader",
+            offset=0,
+            limit=25,
+        )
 
-    @patch("api_gateway.execute_query")
+    @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -242,7 +291,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(first_call.kwargs["top_k"], max(api_gateway.TOP_K_TABLES, 8))
         self.assertEqual(second_call.kwargs["top_k"], 15)
 
-    @patch("api_gateway.execute_query")
+    @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -266,7 +315,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(generate_sql.call_count, 2)
         execute_query.assert_not_called()
 
-    @patch("api_gateway.execute_query")
+    @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -304,7 +353,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertIn("Failed SQL:", corrective_prompt)
         self.assertIn("SELECT missing FROM sales.salesorderheader", corrective_prompt)
 
-    @patch("api_gateway.execute_query")
+    @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -331,9 +380,9 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(result["payload"]["generated_sql"], "SELECT broken")
         self.assertEqual(result["payload"]["execution_error"], "SQL execution failed.")
         self.assertEqual(generate_sql.call_count, 2)
-        execute_query.assert_called_once_with("SELECT broken")
+        execute_query.assert_called_once_with("SELECT broken", offset=0, limit=25)
 
-    @patch("api_gateway.execute_query")
+    @patch("api_gateway.execute_query_page")
     @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -376,7 +425,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response.json(), {"detail": "Pipeline orchestration fault."})
 
-    @patch("api_gateway.execute_query", side_effect=RuntimeError("unexpected failure"))
+    @patch("api_gateway.execute_query_page", side_effect=RuntimeError("unexpected failure"))
     @patch("api_gateway.generate_postgres_sql", return_value="SELECT 1")
     @patch.object(
         api_gateway.QueryRouterEngine,
@@ -394,7 +443,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response.json(), {"detail": "Pipeline orchestration fault."})
         generate_sql.assert_called_once()
-        execute_query.assert_called_once_with("SELECT 1")
+        execute_query.assert_called_once_with("SELECT 1", offset=0, limit=25)
 
 
 if __name__ == "__main__":

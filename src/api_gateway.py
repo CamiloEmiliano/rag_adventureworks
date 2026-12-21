@@ -15,7 +15,7 @@ from config import (
     LLM_MODEL,
     TOP_K_TABLES,
 )
-from database import execute_query, harvest_database_schema
+from database import close_connection_pool, execute_query_page, harvest_database_schema
 from enrichment import ContextEnrichmentEngine
 from generator import generate_postgres_sql
 from guardrails import InputGuardrailEngine
@@ -77,21 +77,24 @@ def resolve_gateway_host() -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Bootstrap the schema catalog and vector weights at startup."""
+    """Bootstrap the schema catalog, vector weights, and database pool lifecycle."""
     global retriever_instance
     try:
-        print("\n=== SYSTEM INITIALIZATION STARTING ===")
-        print("Step 1: Discovering schemas dynamically from local PostgreSQL...")
-        db_catalog = harvest_database_schema()
-        semantic_catalog = get_default_semantic_catalog()
+        try:
+            print("\n=== SYSTEM INITIALIZATION STARTING ===")
+            print("Step 1: Discovering schemas dynamically from local PostgreSQL...")
+            db_catalog = harvest_database_schema()
+            semantic_catalog = get_default_semantic_catalog()
 
-        print("Step 2: Activating local Ollama embedding index...")
-        retriever_instance = SchemaRetriever(db_catalog, semantic_catalog)
-        print("=== CHANNELS OPERATIONAL AND SAFE ===\n")
-    except Exception as exc:
-        print(f"\nCRITICAL INITIALIZATION FAILURE: {exc}\n")
-        raise exc
-    yield
+            print("Step 2: Activating local Ollama embedding index...")
+            retriever_instance = SchemaRetriever(db_catalog, semantic_catalog)
+            print("=== CHANNELS OPERATIONAL AND SAFE ===\n")
+        except Exception as exc:
+            print(f"\nCRITICAL INITIALIZATION FAILURE: {exc}\n")
+            raise exc
+        yield
+    finally:
+        close_connection_pool()
 
 
 app = FastAPI(
@@ -142,7 +145,7 @@ async def handle_query_ingress(
         query_service = QueryService(
             schema_retriever=retriever_instance,
             sql_generator=generate_postgres_sql,
-            database_executor=execute_query,
+            database_executor=execute_query_page,
             context_enricher=ContextEnrichmentEngine(),
             base_top_k=TOP_K_TABLES,
             analytics_route=INTENT_ANALYTICS,

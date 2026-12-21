@@ -1,5 +1,6 @@
 import unittest
 
+import database
 from database import validate_sql_query
 
 
@@ -14,6 +15,10 @@ class DatabaseSqlValidationTests(unittest.TestCase):
             validate_sql_query(query),
             "SELECT name FROM humanresources.department LIMIT 5",
         )
+
+    def test_rejects_overlong_read_only_statement(self):
+        with self.assertRaisesRegex(ValueError, "maximum permitted length"):
+            validate_sql_query("SELECT " + ("x" * database.DB_MAX_QUERY_LENGTH))
 
     def test_rejects_dml_statements(self):
         with self.assertRaises(ValueError):

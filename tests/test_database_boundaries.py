@@ -19,32 +19,97 @@ class DatabaseHostConfigurationTests(unittest.TestCase):
         self.assertEqual(config.parse_host_allowlist(None), set())
         self.assertEqual(config.parse_host_allowlist(""), set())
 
-    def test_compatibility_settings_preserve_string_port(self) -> None:
+    def test_compatibility_settings_preserve_database_exports(self) -> None:
         self.assertIsInstance(config.DB_PORT, str)
         self.assertEqual(config.DB_PARAMS["port"], config.DB_PORT)
+        self.assertGreater(config.DB_POOL_MIN_SIZE, 0)
+        self.assertGreaterEqual(config.DB_POOL_MAX_SIZE, config.DB_POOL_MIN_SIZE)
+        self.assertGreater(config.DB_MAX_QUERY_LENGTH, 0)
+        self.assertGreater(config.DB_MAX_RESULT_ROWS, 0)
+        self.assertLessEqual(config.DB_DEFAULT_PAGE_SIZE, config.DB_MAX_RESULT_ROWS)
 
 
 class DatabaseConnectionTests(unittest.TestCase):
-    @patch("database.psycopg2.connect")
-    def test_get_db_connection_uses_configured_parameters(self, connect) -> None:
+    @patch("database.initialize_connection_pool")
+    def test_get_db_connection_borrows_from_initialized_pool(self, initialize_pool) -> None:
         connection = Mock()
-        connect.return_value = connection
+        pool = Mock()
+        pool.getconn.return_value = connection
+        initialize_pool.return_value = pool
 
         result = database.get_db_connection()
 
         self.assertIs(result, connection)
-        connect.assert_called_once_with(**database.DB_PARAMS)
+        pool.getconn.assert_called_once_with()
 
-    @patch("database.psycopg2.connect")
-    def test_get_db_connection_hides_operational_error_details(self, connect) -> None:
+    @patch("database.psycopg2_pool.ThreadedConnectionPool")
+    def test_initialize_connection_pool_uses_configured_sizes_and_parameters(
+        self, thread_pool
+    ) -> None:
+        pool = Mock()
+        thread_pool.return_value = pool
+
+        with patch.object(database, "_connection_pool", None):
+            first = database.initialize_connection_pool()
+            second = database.initialize_connection_pool()
+
+        self.assertIs(first, pool)
+        self.assertIs(second, pool)
+        thread_pool.assert_called_once_with(
+            database.DB_POOL_MIN_SIZE,
+            database.DB_POOL_MAX_SIZE,
+            **database.DB_PARAMS,
+        )
+
+    @patch("database.psycopg2_pool.ThreadedConnectionPool")
+    def test_get_db_connection_hides_operational_error_details(self, thread_pool) -> None:
         source_error = psycopg2.OperationalError("password and host details")
-        connect.side_effect = source_error
+        thread_pool.side_effect = source_error
 
-        with self.assertRaisesRegex(RuntimeError, "Database connection failure") as error:
-            database.get_db_connection()
+        with patch.object(database, "_connection_pool", None):
+            with self.assertRaisesRegex(RuntimeError, "Database connection failure") as error:
+                database.get_db_connection()
 
         self.assertIs(error.exception.__cause__, source_error)
         self.assertNotIn("password and host details", str(error.exception))
+
+    def test_release_db_connection_returns_or_discards_borrowed_session(self) -> None:
+        pool = Mock()
+        connection = Mock()
+
+        with patch.object(database, "_connection_pool", pool):
+            database.release_db_connection(connection)
+            database.release_db_connection(connection, discard=True)
+
+        self.assertEqual(connection.rollback.call_count, 1)
+        connection.set_session.assert_called_once_with(
+            readonly=False,
+            autocommit=False,
+            isolation_level="READ COMMITTED",
+        )
+        self.assertEqual(
+            pool.putconn.call_args_list,
+            [call(connection, close=False), call(connection, close=True)],
+        )
+
+    def test_release_untracked_connection_closes_directly(self) -> None:
+        pool = Mock()
+        pool.putconn.side_effect = RuntimeError("unkeyed connection")
+        connection = Mock()
+
+        with patch.object(database, "_connection_pool", pool):
+            database.release_db_connection(connection)
+
+        connection.close.assert_called_once_with()
+
+    def test_close_connection_pool_closes_all_and_resets_lazy_pool(self) -> None:
+        pool = Mock()
+
+        with patch.object(database, "_connection_pool", pool):
+            database.close_connection_pool()
+            self.assertIsNone(database._connection_pool)
+
+        pool.closeall.assert_called_once_with()
 
 
 class DatabaseSchemaHarvestTests(unittest.TestCase):
@@ -266,9 +331,10 @@ class DatabaseSchemaHarvestTests(unittest.TestCase):
         ]
         return [relation_rows, constraint_rows, index_rows, routine_rows]
 
+    @patch("database.release_db_connection")
     @patch("database.get_db_connection")
-    def test_harvest_database_schema_builds_deterministic_catalog_and_closes_resources(
-        self, get_db_connection
+    def test_harvest_database_schema_builds_deterministic_catalog_and_releases_resources(
+        self, get_db_connection, release_connection
     ) -> None:
         connection = Mock()
         cursor = Mock()
@@ -322,7 +388,6 @@ class DatabaseSchemaHarvestTests(unittest.TestCase):
         self.assertEqual(procedure.routine_type, RoutineKind.PROCEDURE)
         self.assertFalse(procedure.read_only_approved)
         connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
-        connection.rollback.assert_called_once_with()
 
         legacy_document = catalog.to_retriever_catalog()["humanresources.employee"]
         self.assertEqual(legacy_document["schema"], "humanresources")
@@ -346,7 +411,7 @@ class DatabaseSchemaHarvestTests(unittest.TestCase):
             ],
         )
         cursor.close.assert_called_once_with()
-        connection.close.assert_called_once_with()
+        release_connection.assert_called_once_with(connection)
 
     @patch("database.get_db_connection")
     def test_harvest_database_schema_does_not_approve_unlisted_function(
@@ -464,32 +529,64 @@ class DatabaseSchemaHarvestTests(unittest.TestCase):
 
 
 class DatabaseExecutionTests(unittest.TestCase):
+    @patch("database.release_db_connection")
     @patch("database.get_db_connection")
-    def test_execute_query_returns_columns_and_rows_in_read_only_session(
-        self, get_db_connection
+    def test_execute_query_page_counts_and_fetches_only_requested_rows(
+        self, get_db_connection, release_connection
     ) -> None:
         connection = Mock()
         cursor = Mock()
         cursor.description = [("departmentid",), ("name",)]
-        cursor.fetchall.return_value = [(1, "Engineering")]
+        cursor.fetchone.return_value = (100,)
+        cursor.fetchmany.return_value = [(25, "Engineering"), (26, "Tool Design")]
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+
+        result = database.execute_query_page(
+            "SELECT departmentid, name FROM humanresources.department;",
+            offset=25,
+            limit=2,
+        )
+
+        self.assertEqual(result.columns, ["departmentid", "name"])
+        self.assertEqual(result.rows, [(25, "Engineering"), (26, "Tool Design")])
+        self.assertEqual(result.total_records, 100)
+        self.assertEqual(result.offset, 25)
+        self.assertEqual(result.limit, 2)
+        self.assertTrue(result.has_more)
+        connection.set_session.assert_called_once_with(
+            readonly=True,
+            autocommit=False,
+            isolation_level="REPEATABLE READ",
+        )
+        self.assertIn("SELECT COUNT(*)", str(cursor.execute.call_args_list[1].args[0]))
+        self.assertIn("OFFSET %s LIMIT %s", str(cursor.execute.call_args_list[2].args[0]))
+        self.assertEqual(cursor.execute.call_args_list[2].args[1], (25, 2))
+        cursor.fetchone.assert_called_once_with()
+        cursor.fetchmany.assert_called_once_with(2)
+        cursor.fetchall.assert_not_called()
+        cursor.close.assert_called_once_with()
+        release_connection.assert_called_once_with(connection, discard=False)
+
+    @patch("database.release_db_connection")
+    @patch("database.get_db_connection")
+    def test_execute_query_preserves_legacy_tuple_shape_with_bounded_rows(
+        self, get_db_connection, release_connection
+    ) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.description = [("departmentid",), ("name",)]
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchmany.return_value = [(1, "Engineering")]
         connection.cursor.return_value = cursor
         get_db_connection.return_value = connection
 
         result = database.execute_query("SELECT departmentid, name FROM humanresources.department;")
 
         self.assertEqual(result, (["departmentid", "name"], [(1, "Engineering")]))
-        connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
-        self.assertEqual(
-            cursor.execute.call_args_list,
-            [
-                call("SET LOCAL statement_timeout = %s", (1000,)),
-                call("SELECT departmentid, name FROM humanresources.department"),
-            ],
-        )
-        cursor.fetchall.assert_called_once_with()
-        connection.rollback.assert_called_once_with()
-        cursor.close.assert_called_once_with()
-        connection.close.assert_called_once_with()
+        cursor.fetchmany.assert_called_once_with(database.DB_MAX_RESULT_ROWS)
+        cursor.fetchall.assert_not_called()
+        release_connection.assert_called_once_with(connection, discard=False)
 
     @patch("database.get_db_connection")
     def test_execute_query_rejects_invalid_sql_before_connecting(self, get_db_connection) -> None:
@@ -499,25 +596,92 @@ class DatabaseExecutionTests(unittest.TestCase):
         get_db_connection.assert_not_called()
 
     @patch("database.get_db_connection")
-    def test_execute_query_handles_statement_without_result_set(self, get_db_connection) -> None:
+    def test_execute_query_rejects_overlong_sql_before_connecting(self, get_db_connection) -> None:
+        result = database.execute_query("SELECT " + ("x" * database.DB_MAX_QUERY_LENGTH))
+
+        self.assertEqual(result, (None, "SQL query exceeds the maximum permitted length."))
+        get_db_connection.assert_not_called()
+
+    @patch("database.get_db_connection")
+    def test_execute_query_rejects_invalid_pagination_before_connecting(
+        self, get_db_connection
+    ) -> None:
+        invalid_cases = (
+            ({"offset": -1, "limit": 25}, "non-negative"),
+            ({"offset": 0, "limit": 0}, "positive"),
+            ({"offset": 1.5, "limit": 25}, "non-negative integer"),
+        )
+
+        for arguments, expected_message in invalid_cases:
+            with self.subTest(arguments=arguments):
+                result = database.execute_query_page("SELECT 1", **arguments)
+                self.assertIn(expected_message, result[1])
+
+        get_db_connection.assert_not_called()
+
+    @patch("database.release_db_connection")
+    @patch("database.get_db_connection")
+    def test_execute_query_page_clamps_limit_to_server_cap(
+        self, get_db_connection, release_connection
+    ) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.description = [("result",)]
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchmany.return_value = [(1,)]
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+
+        result = database.execute_query_page("SELECT 1", limit=database.DB_MAX_RESULT_ROWS * 2)
+
+        self.assertEqual(result.limit, database.DB_MAX_RESULT_ROWS)
+        cursor.fetchmany.assert_called_once_with(database.DB_MAX_RESULT_ROWS)
+        release_connection.assert_called_once_with(connection, discard=False)
+
+    @patch("database.release_db_connection")
+    @patch("database.get_db_connection")
+    def test_execute_query_handles_statement_without_result_set(
+        self, get_db_connection, release_connection
+    ) -> None:
         connection = Mock()
         cursor = Mock()
         cursor.description = None
+        cursor.fetchone.return_value = (0,)
         connection.cursor.return_value = cursor
         get_db_connection.return_value = connection
 
         result = database.execute_query("SELECT 1")
 
         self.assertEqual(result, ([], []))
+        cursor.fetchmany.assert_not_called()
         cursor.fetchall.assert_not_called()
-        connection.rollback.assert_called_once_with()
         cursor.close.assert_called_once_with()
-        connection.close.assert_called_once_with()
+        release_connection.assert_called_once_with(connection, discard=False)
+
+    @patch("database.release_db_connection")
+    @patch("database.get_db_connection")
+    def test_execute_query_releases_connection_when_cursor_cleanup_fails(
+        self, get_db_connection, release_connection
+    ) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.description = [("result",)]
+        cursor.fetchone.return_value = (1,)
+        cursor.fetchmany.return_value = [(1,)]
+        cursor.close.side_effect = RuntimeError("cursor cleanup failed")
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+
+        result = database.execute_query("SELECT 1")
+
+        self.assertEqual(result, (["result"], [(1,)]))
+        release_connection.assert_called_once_with(connection, discard=False)
 
     @patch("database.logger.warning")
+    @patch("database.release_db_connection")
     @patch("database.get_db_connection")
-    def test_execute_query_rolls_back_and_hides_database_error(
-        self, get_db_connection, warning
+    def test_execute_query_discards_connection_and_hides_database_error(
+        self, get_db_connection, release_connection, warning
     ) -> None:
         connection = Mock()
         cursor = Mock()
@@ -528,9 +692,8 @@ class DatabaseExecutionTests(unittest.TestCase):
         result = database.execute_query("SELECT 1")
 
         self.assertEqual(result, (None, "Database query failed."))
-        connection.rollback.assert_called_once_with()
         cursor.close.assert_called_once_with()
-        connection.close.assert_called_once_with()
+        release_connection.assert_called_once_with(connection, discard=True)
         warning.assert_called_once_with("Database query execution failed", exc_info=True)
 
 

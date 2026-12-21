@@ -268,6 +268,28 @@ class SqlValidationOutcome(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
+class DatabaseQueryPage(BaseModel):
+    """One bounded raw database page with independently computed total count."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    columns: list[str]
+    rows: list[tuple[Any, ...]]
+    total_records: int = Field(ge=0)
+    offset: int = Field(ge=0)
+    limit: int = Field(ge=1)
+
+    @property
+    def returned_records(self) -> int:
+        """Return the number of rows materialized for this page."""
+        return len(self.rows)
+
+    @property
+    def has_more(self) -> bool:
+        """Return whether additional rows exist after this page."""
+        return self.offset + self.returned_records < self.total_records
+
+
 class SqlExecutionResult(BaseModel):
     """Normalized database execution result for downstream formatting."""
 

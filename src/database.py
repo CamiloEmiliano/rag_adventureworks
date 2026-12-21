@@ -1,16 +1,27 @@
 import logging
 import re
 from collections.abc import Collection
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 import psycopg2
+from psycopg2 import pool as psycopg2_pool
 from psycopg2 import sql
 
-from config import DB_PARAMS, DB_QUERY_TIMEOUT_MS
+from config import (
+    DB_DEFAULT_PAGE_SIZE,
+    DB_MAX_QUERY_LENGTH,
+    DB_MAX_RESULT_ROWS,
+    DB_PARAMS,
+    DB_POOL_MAX_SIZE,
+    DB_POOL_MIN_SIZE,
+    DB_QUERY_TIMEOUT_MS,
+)
 from models import (
     ColumnMetadata,
     ConstraintKind,
     ConstraintMetadata,
+    DatabaseQueryPage,
     IndexMetadata,
     RelationKind,
     RelationMetadata,
@@ -19,12 +30,20 @@ from models import (
     RoutineMetadata,
     SchemaCatalog,
 )
-from protocols import DatabaseExecutionResult
+from protocols import DatabaseExecutionResult, DatabasePageExecutionResult
 
 if TYPE_CHECKING:
-    from protocols import DatabaseExecutionProvider, ReadOnlySqlValidator, SchemaCatalogProvider
+    from protocols import (
+        DatabaseExecutionProvider,
+        PagedDatabaseExecutionProvider,
+        ReadOnlySqlValidator,
+        SchemaCatalogProvider,
+    )
 
 logger = logging.getLogger(__name__)
+
+_connection_pool: psycopg2_pool.ThreadedConnectionPool | None = None
+_connection_pool_lock = Lock()
 
 READ_ONLY_SQL_REGEX = re.compile(
     r"^\s*(SELECT|WITH)\b",
@@ -261,6 +280,8 @@ def validate_sql_query(sql_query: str) -> str:
     """Ensure the generated SQL is a single, read-only SELECT/WITH statement."""
     if not isinstance(sql_query, str) or not sql_query.strip():
         raise ValueError("SQL query must be a non-empty string.")
+    if len(sql_query) > DB_MAX_QUERY_LENGTH:
+        raise ValueError("SQL query exceeds the maximum permitted length.")
 
     normalized = " ".join(sql_query.strip().split())
     if normalized.endswith(";"):
@@ -285,17 +306,66 @@ def validate_sql_query(sql_query: str) -> str:
     return normalized
 
 
+def initialize_connection_pool() -> psycopg2_pool.ThreadedConnectionPool:
+    """Create the process-local database pool once and return it."""
+    global _connection_pool
+    with _connection_pool_lock:
+        if _connection_pool is None:
+            try:
+                _connection_pool = psycopg2_pool.ThreadedConnectionPool(
+                    DB_POOL_MIN_SIZE,
+                    DB_POOL_MAX_SIZE,
+                    **DB_PARAMS,
+                )
+            except psycopg2.OperationalError as exc:
+                raise RuntimeError(
+                    "Database connection failure. Ensure local PostgreSQL is running and "
+                    "credentials are valid."
+                ) from exc
+        return _connection_pool
+
+
 def get_db_connection():
-    """
-    Establishes and returns a connection to the PostgreSQL database.
-    """
+    """Borrow one connection from the process-local PostgreSQL pool."""
     try:
-        return psycopg2.connect(**DB_PARAMS)
-    except psycopg2.OperationalError as exc:
+        return initialize_connection_pool().getconn()
+    except RuntimeError:
+        raise
+    except Exception as exc:
         raise RuntimeError(
             "Database connection failure. Ensure local PostgreSQL is running and "
             "credentials are valid."
         ) from exc
+
+
+def release_db_connection(connection: Any, *, discard: bool = False) -> None:
+    """Return a connection to the pool, optionally discarding a broken session."""
+    pool = _connection_pool
+    if pool is None:
+        connection.close()
+        return
+    try:
+        if not discard:
+            connection.rollback()
+            connection.set_session(
+                readonly=False,
+                autocommit=False,
+                isolation_level="READ COMMITTED",
+            )
+        pool.putconn(connection, close=discard)
+    except Exception:
+        logger.debug("Closing database connection outside the active pool", exc_info=True)
+        connection.close()
+
+
+def close_connection_pool() -> None:
+    """Close every pooled database connection during application shutdown."""
+    global _connection_pool
+    with _connection_pool_lock:
+        pool = _connection_pool
+        _connection_pool = None
+    if pool is not None:
+        pool.closeall()
 
 
 def _is_safe_sample_column(column_name: str, data_type: str) -> bool:
@@ -666,48 +736,94 @@ def harvest_database_schema(
             if cursor is not None:
                 cursor.close()
         finally:
-            try:
-                conn.rollback()
-            finally:
-                conn.close()
+            release_db_connection(conn)
 
 
-def execute_query(sql_query: str) -> DatabaseExecutionResult:
-    """
-    Executes a generated read-only SQL query and returns column headers and results."""
+def _validate_page_parameters(offset: int, limit: int) -> tuple[int, int]:
+    """Validate requested pagination and clamp the server-side row limit."""
+    if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
+        raise ValueError("Result offset must be a non-negative integer.")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise ValueError("Result limit must be a positive integer.")
+    return offset, min(limit, DB_MAX_RESULT_ROWS)
+
+
+def execute_query_page(
+    sql_query: str,
+    *,
+    offset: int = 0,
+    limit: int = DB_DEFAULT_PAGE_SIZE,
+) -> DatabasePageExecutionResult:
+    """Count and execute a read-only query without materializing the full result set."""
     try:
         validated_query = validate_sql_query(sql_query)
+        page_offset, page_limit = _validate_page_parameters(offset, limit)
     except ValueError as exc:
         return None, str(exc)
 
-    conn = get_db_connection()
-    conn.set_session(readonly=True, autocommit=False)
-    cursor = conn.cursor()
+    conn = None
+    cursor = None
+    discard_connection = False
     try:
+        conn = get_db_connection()
+        conn.set_session(
+            readonly=True,
+            autocommit=False,
+            isolation_level="REPEATABLE READ",
+        )
+        cursor = conn.cursor()
         cursor.execute("SET LOCAL statement_timeout = %s", (int(DB_QUERY_TIMEOUT_MS),))
-        cursor.execute(validated_query)
-        # Extract column headers dynamically from the cursor description
+        cursor.execute(
+            sql.SQL("SELECT COUNT(*) FROM ({}) AS bounded_query").format(sql.SQL(validated_query))
+        )
+        count_row = cursor.fetchone()
+        if count_row is None:
+            raise RuntimeError("Database count query returned no row")
+        total_records = int(count_row[0])
+
+        cursor.execute(
+            sql.SQL("SELECT * FROM ({}) AS bounded_query OFFSET %s LIMIT %s").format(
+                sql.SQL(validated_query)
+            ),
+            (page_offset, page_limit),
+        )
         columns = [desc[0] for desc in cursor.description] if cursor.description else []
-        results = cursor.fetchall() if cursor.description else []
-        conn.rollback()
-        cursor.close()
-        conn.close()
-        return columns, results
+        rows = cursor.fetchmany(page_limit) if cursor.description else []
+        return DatabaseQueryPage(
+            columns=columns,
+            rows=rows,
+            total_records=total_records,
+            offset=page_offset,
+            limit=page_limit,
+        )
     except Exception:
+        discard_connection = True
         logger.warning("Database query execution failed", exc_info=True)
-        if conn:
-            conn.rollback()
-        if cursor:
-            cursor.close()
-        if conn:
-            conn.close()
         return None, "Database query failed."
+    finally:
+        try:
+            if cursor is not None:
+                cursor.close()
+        except Exception:
+            logger.debug("Failed to close database cursor", exc_info=True)
+        finally:
+            if conn is not None:
+                release_db_connection(conn, discard=discard_connection)
+
+
+def execute_query(sql_query: str) -> DatabaseExecutionResult:
+    """Return a compatibility tuple for at most the configured server-side cap."""
+    result = execute_query_page(sql_query, limit=DB_MAX_RESULT_ROWS)
+    if isinstance(result, DatabaseQueryPage):
+        return result.columns, result.rows
+    return result
 
 
 if TYPE_CHECKING:
     _read_only_sql_contract: ReadOnlySqlValidator = validate_sql_query
     _schema_catalog_contract: SchemaCatalogProvider = harvest_database_schema
     _database_execution_contract: DatabaseExecutionProvider = execute_query
+    _paged_database_execution_contract: PagedDatabaseExecutionProvider = execute_query_page
 
 
 # Quick validation routine to run database.py directly
