@@ -1,44 +1,35 @@
 import datetime
-import re
 
 import ollama
 
 from config import LLM_MODEL
+from semantic_layer import SemanticCatalog, get_default_semantic_catalog
 
 
 class ContextEnrichmentEngine:
     @staticmethod
-    def normalize_business_terms(query_text: str) -> str:
-        """Normalize common business synonyms into canonical analytics phrasing."""
+    def normalize_business_terms(
+        query_text: str,
+        semantic_catalog: SemanticCatalog | None = None,
+    ) -> str:
+        """Normalize versioned business synonyms into canonical analytics phrasing."""
         if not query_text:
             return query_text
-
-        normalized = query_text
-        replacements = [
-            (r"\bline\s+amount\b", "revenue"),
-            (r"\bsales\s+amount\b", "revenue"),
-            (r"\bnet\s+sales\b", "revenue"),
-            (r"\bturnover\b", "revenue"),
-            (r"\bqty\b", "quantity"),
-            (r"\bunits?\b", "quantity"),
-            (r"\byoy\b", "year over year"),
-        ]
-
-        for pattern, replacement in replacements:
-            normalized = re.sub(pattern, replacement, normalized, flags=re.IGNORECASE)
-
-        return normalized
+        catalog = semantic_catalog or get_default_semantic_catalog()
+        return catalog.normalize_query_terms(query_text)
 
     @staticmethod
-    def get_temporal_context() -> str:
-        """Generate a temporal context that respects the local AdventureWorks data range."""
+    def get_temporal_context(semantic_catalog: SemanticCatalog | None = None) -> str:
+        """Generate temporal context from the versioned semantic dataset bounds."""
         now = datetime.datetime.now()
+        catalog = semantic_catalog or get_default_semantic_catalog()
         return (
             f"Current Timestamp Context: {now.strftime('%Y-%m-%d %H:%M:%S')} "
             f"(Year: {now.year}, Month: {now.month}, Day: {now.day}, DayOfWeek: {now.strftime('%A')})\n"
-            "Dataset Temporal Bounds: AdventureWorks sample data in this project spans from "
-            "2011-05-31 through 2014-06-30. For relative date questions, use the available "
-            "dataset range instead of inventing future dates."
+            f"Dataset Temporal Bounds: {catalog.dataset.name} spans from "
+            f"{catalog.dataset.temporal_start} through {catalog.dataset.temporal_end}. "
+            "For relative date questions, use the available dataset range instead of inventing "
+            "future dates."
         )
 
     @staticmethod
@@ -74,39 +65,10 @@ Follow-up Question: {current_prompt}
         return response["message"]["content"].strip()
 
     @staticmethod
-    def fetch_domain_guidance_hints(query_text: str) -> str:
-        """Appends deterministic multi-schema relationship maps based on text keyword targets
-        to guarantee correct relational join paths in AdventureWorks.
-        """
-        lowered_query = query_text.lower()
-        structural_hints = []
-        if any(w in lowered_query for w in ["employee", "hire", "job", "manager", "staff"]):
-            structural_hints.append(
-                "ADVENTUREWORKS RULE: Personal identities (first name, last name) live inside 'person.person'. "
-                "Employment records (job titles, hire dates) reside in 'humanresources.employee'. "
-                "You MUST join them using: FROM humanresources.employee e JOIN person.person p ON e.businessentityid = p.businessentityid"
-            )
-        if any(w in lowered_query for w in ["sales", "order", "customer", "revenue", "territory"]):
-            structural_hints.append(
-                "ADVENTUREWORKS RULE: Core transaction summaries live in 'sales.salesorderheader'. "
-                "Itemized transaction details live in 'sales.salesorderdetail'. "
-                "Always filter or join schemas on explicit structural IDs like 'salesorderid' or 'customerid'."
-            )
-            structural_hints.append(
-                "ADVENTUREWORKS METRIC MAPPING: For sales analytics, units sold uses "
-                "sales.salesorderdetail.orderqty and revenue uses "
-                "sales.salesorderdetail.orderqty * sales.salesorderdetail.unitprice * "
-                "(1 - sales.salesorderdetail.unitpricediscount). Order date filters come from "
-                "sales.salesorderheader.orderdate after joining by salesorderid."
-            )
-        if any(w in lowered_query for w in ["product", "inventory", "stock", "warehouse"]):
-            structural_hints.append(
-                "ADVENTUREWORKS RULE: Primary product information lives in 'production.product'. "
-                "Physical quantity location inventories live in 'production.productinventory'. "
-                "Link these schemas using 'productid'."
-            )
-        return (
-            "\n".join(structural_hints)
-            if structural_hints
-            else "No specialized domain metadata constraints matched."
-        )
+    def fetch_domain_guidance_hints(
+        query_text: str,
+        semantic_catalog: SemanticCatalog | None = None,
+    ) -> str:
+        """Return versioned join-path, metric, and ambiguity guidance for a query."""
+        catalog = semantic_catalog or get_default_semantic_catalog()
+        return catalog.guidance_for_query(query_text)

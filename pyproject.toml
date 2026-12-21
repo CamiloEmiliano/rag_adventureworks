@@ -31,6 +31,7 @@ docs = [
 
 [tool.setuptools]
 package-dir = { "" = "src" }
+packages = ["semantic_layer"]
 py-modules = [
     "api_gateway",
     "config",
@@ -45,6 +46,9 @@ py-modules = [
     "settings",
     "user_interface",
 ]
+
+[tool.setuptools.package-data]
+semantic_layer = ["*.json"]
 
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
@@ -68,7 +72,7 @@ select = ["E", "F", "I", "B", "UP"]
 "tests/test_generator_schema_validation.py" = ["E501"]
 
 [tool.coverage.run]
-source = ["api_gateway", "database", "embeddings", "enrichment", "generator", "guardrails", "models", "retriever", "router", "settings", "user_interface"]
+source = ["api_gateway", "database", "embeddings", "enrichment", "generator", "guardrails", "models", "retriever", "router", "semantic_layer", "settings", "user_interface"]
 branch = true
 
 [tool.coverage.report]

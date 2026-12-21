@@ -3,17 +3,35 @@ from typing import Any
 from config import TOP_K_TABLES
 from embeddings import calculate_similarity, get_embedding
 from models import SchemaCatalog
+from semantic_layer import SemanticCatalog, SemanticValidationReport
 
 
 class SchemaRetriever:
-    def __init__(self, db_catalog: SchemaCatalog | dict[str, dict[str, Any]]):
+    def __init__(
+        self,
+        db_catalog: SchemaCatalog | dict[str, dict[str, Any]],
+        semantic_catalog: SemanticCatalog | None = None,
+    ):
         """Build an embedding index from a typed or legacy schema catalog."""
+        self.semantic_catalog = semantic_catalog
+        self.semantic_validation: SemanticValidationReport | None = None
+        self.routine_catalog: dict[str, dict[str, Any]] = {}
         if isinstance(db_catalog, SchemaCatalog):
             self.schema_catalog: SchemaCatalog | None = db_catalog
-            self.catalog = db_catalog.to_retriever_catalog()
+            if semantic_catalog is not None:
+                self.semantic_validation = semantic_catalog.validate_against(
+                    db_catalog,
+                    require_complete=True,
+                )
+                self.catalog = semantic_catalog.enrich_retriever_catalog(db_catalog)
+                self.routine_catalog = semantic_catalog.enrich_routine_catalog(db_catalog)
+            else:
+                self.catalog = db_catalog.to_retriever_catalog()
             self.relationships = list(db_catalog.relationships)
             self.routines = list(db_catalog.routines)
         else:
+            if semantic_catalog is not None:
+                raise ValueError("Semantic metadata requires a typed SchemaCatalog")
             self.schema_catalog = None
             self.catalog = db_catalog
             self.relationships = []
@@ -53,13 +71,14 @@ class SchemaRetriever:
 # Quick verification test to run retriever.py directly
 if __name__ == "__main__":
     from database import harvest_database_schema
+    from semantic_layer import get_default_semantic_catalog
 
     print("Running end-to-end retrieval validation test...")
     try:
         # 1. Harvest schemas from live PG instance
         catalog = harvest_database_schema()
         # 2. Spin up retriever and build memory cache
-        retriever = SchemaRetriever(catalog)
+        retriever = SchemaRetriever(catalog, get_default_semantic_catalog())
         # 3. Test a query
         test_query = "Who are our top salespeople based on total sales quota?"
         print(f"\nUser Query: '{test_query}'")

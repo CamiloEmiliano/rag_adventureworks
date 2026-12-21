@@ -8,7 +8,8 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
-- Dynamic schema harvesting from PostgreSQL information_schema at startup.
+- Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
+- Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
 - Multi-turn conversational rewrite to resolve follow-up prompts and pronouns.
 - Deterministic business-term normalization and domain join hints.
 - Intent routing between analytics queries and general chat responses.
@@ -177,6 +178,14 @@ Default endpoint:
 
 The port auto-increments if busy; override with GATEWAY_PORT.
 
+### Semantic Metadata
+
+The versioned AdventureWorks semantic catalog lives in `src/semantic_layer/adventureworks_v1.json`. It provides curated relation and column meanings, synonyms, metric definitions, canonical date columns, approved join paths, ambiguity guidance, and searchable relationship descriptions.
+
+Gateway startup validates every semantic relation, column, relationship, metric, date, join path, and approved routine against the live Phase 11 schema snapshot. The application fails fast if a metadata reference is stale. The default catalog and its JSON resource are included in the Python wheel and Docker runtime.
+
+To add new business meaning, create the next semantic version, update the loader's default version only after schema validation passes, and keep prompts and model-client code independent from the catalog format.
+
 ~~~bash
 GATEWAY_PORT=8001 python3 src/api_gateway.py
 ~~~
@@ -258,9 +267,15 @@ txt2sql_adventureworks/
 │   ├── generate_pdf.py
 │   ├── generator.py
 │   ├── guardrails.py
+│   ├── models.py
 │   ├── prompt.txt
 │   ├── retriever.py
 │   ├── router.py
+│   ├── semantic_layer/
+│   │   ├── __init__.py
+│   │   ├── adventureworks_v1.json
+│   │   └── catalog.py
+│   ├── settings.py
 │   └── user_interface.py
 └── tests/
     ├── test_api_gateway_port.py

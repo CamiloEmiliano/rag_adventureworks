@@ -1,0 +1,1052 @@
+{
+  "version": "1.0.0",
+  "dataset": {
+    "name": "AdventureWorks local demo",
+    "description": "A curated AdventureWorks subset for employee, customer, product, inventory, and sales analytics.",
+    "temporal_start": "2011-05-31",
+    "temporal_end": "2014-06-30"
+  },
+  "relations": {
+    "person.person": {
+      "description": "Business identities that provide names and personal attributes for employees and individual customers.",
+      "domain": "person",
+      "aliases": [
+        "person",
+        "people",
+        "personal identity",
+        "customer name",
+        "employee name"
+      ],
+      "object_type": "table",
+      "columns": {
+        "businessentityid": {
+          "description": "Stable business-entity identifier shared with employees and individual customers."
+        },
+        "persontype": {
+          "description": "AdventureWorks person classification code."
+        },
+        "firstname": {
+          "description": "Person's first name."
+        },
+        "lastname": {
+          "description": "Person's last name."
+        }
+      }
+    },
+    "humanresources.department": {
+      "description": "Organizational departments and their functional group assignments.",
+      "domain": "human resources",
+      "aliases": [
+        "department",
+        "departments",
+        "business unit",
+        "organization unit"
+      ],
+      "object_type": "table",
+      "columns": {
+        "departmentid": {
+          "description": "Primary identifier for an organizational department."
+        },
+        "name": {
+          "description": "Department display name."
+        },
+        "groupname": {
+          "description": "Broader organizational group containing the department."
+        }
+      }
+    },
+    "humanresources.employee": {
+      "description": "Employment records containing job, hiring, compensation-classification, and work-status attributes.",
+      "domain": "human resources",
+      "aliases": [
+        "employee",
+        "employees",
+        "staff",
+        "workers"
+      ],
+      "object_type": "table",
+      "columns": {
+        "businessentityid": {
+          "description": "Business entity identifier that joins the employee to person.person and sales.salesperson."
+        },
+        "jobtitle": {
+          "description": "Employee's current job or role title."
+        },
+        "hiredate": {
+          "description": "Date on which the employee joined the organization."
+        },
+        "salariedflag": {
+          "description": "Whether the employee is paid on a salaried basis."
+        },
+        "currentflag": {
+          "description": "Whether the employment record is current."
+        }
+      }
+    },
+    "humanresources.employeedepartmenthistory": {
+      "description": "Effective-dated assignments connecting employees to departments over time.",
+      "domain": "human resources",
+      "aliases": [
+        "employee department history",
+        "department assignments",
+        "organizational history"
+      ],
+      "object_type": "table",
+      "columns": {
+        "businessentityid": {
+          "description": "Employee assigned to the department."
+        },
+        "departmentid": {
+          "description": "Department receiving the employee assignment."
+        },
+        "startdate": {
+          "description": "Effective start date for the employee's department assignment."
+        },
+        "enddate": {
+          "description": "Effective end date for the assignment, or null when current."
+        }
+      }
+    },
+    "production.location": {
+      "description": "Physical locations where product inventory can be stored.",
+      "domain": "production and inventory",
+      "aliases": [
+        "warehouse",
+        "location",
+        "storage location"
+      ],
+      "object_type": "table",
+      "columns": {
+        "locationid": {
+          "description": "Primary identifier for an inventory location."
+        },
+        "name": {
+          "description": "Inventory location display name."
+        },
+        "costrate": {
+          "description": "Manufacturing or storage cost rate associated with the location."
+        },
+        "availability": {
+          "description": "Available capacity or availability measure for the location."
+        }
+      }
+    },
+    "production.product": {
+      "description": "Sellable products with names, identifying numbers, pricing, and lifecycle dates.",
+      "domain": "product",
+      "aliases": [
+        "product",
+        "products",
+        "item",
+        "sku",
+        "merchandise"
+      ],
+      "object_type": "table",
+      "columns": {
+        "productid": {
+          "description": "Primary identifier for a product."
+        },
+        "name": {
+          "description": "Product display name."
+        },
+        "productnumber": {
+          "description": "Human-readable product stock-keeping identifier."
+        },
+        "standardcost": {
+          "description": "Standard unit manufacturing cost for the product."
+        },
+        "listprice": {
+          "description": "Catalog list price, not actual transaction revenue or unit sale price."
+        },
+        "color": {
+          "description": "Product color attribute when applicable."
+        },
+        "sellstartdate": {
+          "description": "Date the product became available for sale."
+        },
+        "sellenddate": {
+          "description": "Date product sales ended, when applicable."
+        },
+        "discontinueddate": {
+          "description": "Date the product was discontinued, when applicable."
+        }
+      }
+    },
+    "production.productinventory": {
+      "description": "On-hand product inventory quantities by product and physical storage location.",
+      "domain": "production and inventory",
+      "aliases": [
+        "inventory",
+        "stock",
+        "on hand inventory",
+        "warehouse stock"
+      ],
+      "object_type": "table",
+      "columns": {
+        "productid": {
+          "description": "Product held in inventory."
+        },
+        "locationid": {
+          "description": "Physical location holding the inventory."
+        },
+        "shelf": {
+          "description": "Shelf identifier within the inventory location."
+        },
+        "bin": {
+          "description": "Bin number on the shelf."
+        },
+        "quantity": {
+          "description": "Current quantity on hand for the product and location. This is not units sold."
+        }
+      }
+    },
+    "sales.salesterritory": {
+      "description": "Sales territories, their regional grouping, and territory-level sales cost measures.",
+      "domain": "sales organization",
+      "aliases": [
+        "territory",
+        "territories",
+        "sales region",
+        "region"
+      ],
+      "object_type": "table",
+      "columns": {
+        "territoryid": {
+          "description": "Primary identifier for a sales territory."
+        },
+        "name": {
+          "description": "Sales territory display name."
+        },
+        "countryregioncode": {
+          "description": "Country or region code assigned to the territory."
+        },
+        "group": {
+          "description": "Broad geographic sales group containing the territory."
+        },
+        "salesytd": {
+          "description": "Year-to-date sales measure captured for the territory."
+        },
+        "saleslastyear": {
+          "description": "Prior-year sales measure captured for the territory."
+        }
+      }
+    },
+    "sales.customer": {
+      "description": "Sales customers linked to an individual person or a store and assigned to a territory.",
+      "domain": "customer sales",
+      "aliases": [
+        "customer",
+        "customers",
+        "buyer",
+        "client"
+      ],
+      "object_type": "table",
+      "columns": {
+        "customerid": {
+          "description": "Primary identifier for a customer used by sales order headers."
+        },
+        "personid": {
+          "description": "Business entity identifier for an individual customer; null for store-only customers."
+        },
+        "storeid": {
+          "description": "Store identifier for a non-individual customer; represented as metadata in this subset."
+        },
+        "territoryid": {
+          "description": "Sales territory assigned to the customer."
+        }
+      }
+    },
+    "sales.salesperson": {
+      "description": "Sales employees with assigned territories, quotas, commissions, bonuses, and year-to-date performance.",
+      "domain": "sales organization",
+      "aliases": [
+        "salesperson",
+        "salespeople",
+        "sales representative",
+        "sales rep"
+      ],
+      "object_type": "table",
+      "columns": {
+        "businessentityid": {
+          "description": "Salesperson's employee and person business-entity identifier."
+        },
+        "territoryid": {
+          "description": "Territory assigned to the salesperson."
+        },
+        "salesquota": {
+          "description": "Sales quota target, nullable when no quota is assigned."
+        },
+        "bonus": {
+          "description": "Bonus amount associated with the salesperson record."
+        },
+        "commissionpct": {
+          "description": "Commission percentage represented as a decimal."
+        },
+        "salesytd": {
+          "description": "Captured year-to-date sales performance for the salesperson."
+        },
+        "saleslastyear": {
+          "description": "Captured prior-year sales performance for the salesperson."
+        }
+      }
+    },
+    "sales.salesorderheader": {
+      "description": "Order-level sales transactions containing dates, status, customer, salesperson, territory, and monetary totals.",
+      "domain": "sales transactions",
+      "aliases": [
+        "sales order",
+        "order header",
+        "orders",
+        "transactions"
+      ],
+      "object_type": "table",
+      "columns": {
+        "salesorderid": {
+          "description": "Primary identifier for a sales order and join key to order detail lines."
+        },
+        "orderdate": {
+          "description": "Canonical date on which the order was placed. Use this for sales date windows."
+        },
+        "duedate": {
+          "description": "Order payment or fulfillment due date."
+        },
+        "shipdate": {
+          "description": "Date the order shipped, or null when unshipped."
+        },
+        "status": {
+          "description": "Numeric sales-order status code."
+        },
+        "customerid": {
+          "description": "Customer who placed the order."
+        },
+        "salespersonid": {
+          "description": "Salesperson associated with the order, nullable for orders without one."
+        },
+        "territoryid": {
+          "description": "Sales territory used for the order transaction."
+        },
+        "subtotal": {
+          "description": "Order merchandise subtotal before tax and freight."
+        },
+        "taxamt": {
+          "description": "Tax amount charged for the order."
+        },
+        "freight": {
+          "description": "Freight amount charged for the order."
+        },
+        "totaldue": {
+          "description": "Final order amount including subtotal, tax, and freight."
+        }
+      }
+    },
+    "sales.salesorderdetail": {
+      "description": "Item-level sales order lines containing sold quantities, products, unit prices, and discounts.",
+      "domain": "sales transactions",
+      "aliases": [
+        "sales order line",
+        "order detail",
+        "order item",
+        "line item"
+      ],
+      "object_type": "table",
+      "columns": {
+        "salesorderdetailid": {
+          "description": "Primary identifier for an order line."
+        },
+        "salesorderid": {
+          "description": "Identifier of the parent sales order header."
+        },
+        "carriertrackingnumber": {
+          "description": "Carrier tracking value, when available."
+        },
+        "orderqty": {
+          "description": "Quantity of the product sold on this order line. Use this for units sold, not inventory."
+        },
+        "productid": {
+          "description": "Product sold on this order line."
+        },
+        "unitprice": {
+          "description": "Actual transaction unit price for the line, not production.product.listprice."
+        },
+        "unitpricediscount": {
+          "description": "Discount fraction applied to the transaction unit price."
+        }
+      }
+    }
+  },
+  "relationships": {
+    "employee_person": {
+      "constraint_name": "employee_businessentityid_fkey",
+      "source_relation": "humanresources.employee",
+      "target_relation": "person.person",
+      "source_columns": [
+        "businessentityid"
+      ],
+      "target_columns": [
+        "businessentityid"
+      ],
+      "description": "Join humanresources.employee to person.person on businessentityid for employee names and identity attributes.",
+      "aliases": [
+        "employee identity"
+      ]
+    },
+    "assignment_employee": {
+      "constraint_name": "employeedepartmenthistory_businessentityid_fkey",
+      "source_relation": "humanresources.employeedepartmenthistory",
+      "target_relation": "humanresources.employee",
+      "source_columns": [
+        "businessentityid"
+      ],
+      "target_columns": [
+        "businessentityid"
+      ],
+      "description": "Join employee department history to employee on businessentityid to identify the assigned employee.",
+      "aliases": [
+        "employee department assignment"
+      ]
+    },
+    "assignment_department": {
+      "constraint_name": "employeedepartmenthistory_departmentid_fkey",
+      "source_relation": "humanresources.employeedepartmenthistory",
+      "target_relation": "humanresources.department",
+      "source_columns": [
+        "departmentid"
+      ],
+      "target_columns": [
+        "departmentid"
+      ],
+      "description": "Join employee department history to department on departmentid to resolve the assigned department.",
+      "aliases": [
+        "department history"
+      ]
+    },
+    "inventory_product": {
+      "constraint_name": "productinventory_productid_fkey",
+      "source_relation": "production.productinventory",
+      "target_relation": "production.product",
+      "source_columns": [
+        "productid"
+      ],
+      "target_columns": [
+        "productid"
+      ],
+      "description": "Join product inventory to product on productid to obtain product names and attributes.",
+      "aliases": [
+        "inventory product"
+      ]
+    },
+    "inventory_location": {
+      "constraint_name": "productinventory_locationid_fkey",
+      "source_relation": "production.productinventory",
+      "target_relation": "production.location",
+      "source_columns": [
+        "locationid"
+      ],
+      "target_columns": [
+        "locationid"
+      ],
+      "description": "Join product inventory to location on locationid to identify the physical storage site.",
+      "aliases": [
+        "inventory location"
+      ]
+    },
+    "customer_person": {
+      "constraint_name": "customer_personid_fkey",
+      "source_relation": "sales.customer",
+      "target_relation": "person.person",
+      "source_columns": [
+        "personid"
+      ],
+      "target_columns": [
+        "businessentityid"
+      ],
+      "description": "Join individual customers to person.person by customer.personid equals person.businessentityid.",
+      "aliases": [
+        "customer identity"
+      ]
+    },
+    "customer_territory": {
+      "constraint_name": "customer_territoryid_fkey",
+      "source_relation": "sales.customer",
+      "target_relation": "sales.salesterritory",
+      "source_columns": [
+        "territoryid"
+      ],
+      "target_columns": [
+        "territoryid"
+      ],
+      "description": "Join customer to sales territory on territoryid for the customer's assigned region.",
+      "aliases": [
+        "customer territory"
+      ]
+    },
+    "salesperson_employee": {
+      "constraint_name": "salesperson_businessentityid_fkey",
+      "source_relation": "sales.salesperson",
+      "target_relation": "humanresources.employee",
+      "source_columns": [
+        "businessentityid"
+      ],
+      "target_columns": [
+        "businessentityid"
+      ],
+      "description": "Join salesperson to employee on businessentityid for employment attributes and onward person identity.",
+      "aliases": [
+        "salesperson employment"
+      ]
+    },
+    "salesperson_territory": {
+      "constraint_name": "salesperson_territoryid_fkey",
+      "source_relation": "sales.salesperson",
+      "target_relation": "sales.salesterritory",
+      "source_columns": [
+        "territoryid"
+      ],
+      "target_columns": [
+        "territoryid"
+      ],
+      "description": "Join salesperson to sales territory on territoryid for the assigned sales region.",
+      "aliases": [
+        "salesperson territory"
+      ]
+    },
+    "order_customer": {
+      "constraint_name": "salesorderheader_customerid_fkey",
+      "source_relation": "sales.salesorderheader",
+      "target_relation": "sales.customer",
+      "source_columns": [
+        "customerid"
+      ],
+      "target_columns": [
+        "customerid"
+      ],
+      "description": "Join order header to customer on customerid.",
+      "aliases": [
+        "order customer"
+      ]
+    },
+    "order_salesperson": {
+      "constraint_name": "salesorderheader_salespersonid_fkey",
+      "source_relation": "sales.salesorderheader",
+      "target_relation": "sales.salesperson",
+      "source_columns": [
+        "salespersonid"
+      ],
+      "target_columns": [
+        "businessentityid"
+      ],
+      "description": "Join order salespersonid to sales.salesperson.businessentityid; use an outer join when salesperson-less orders must remain.",
+      "aliases": [
+        "order salesperson"
+      ]
+    },
+    "order_territory": {
+      "constraint_name": "salesorderheader_territoryid_fkey",
+      "source_relation": "sales.salesorderheader",
+      "target_relation": "sales.salesterritory",
+      "source_columns": [
+        "territoryid"
+      ],
+      "target_columns": [
+        "territoryid"
+      ],
+      "description": "Join order header to sales territory on territoryid. For transaction analysis, prefer this order-time territory assignment.",
+      "aliases": [
+        "order territory"
+      ]
+    },
+    "order_detail": {
+      "constraint_name": "salesorderdetail_salesorderid_fkey",
+      "source_relation": "sales.salesorderdetail",
+      "target_relation": "sales.salesorderheader",
+      "source_columns": [
+        "salesorderid"
+      ],
+      "target_columns": [
+        "salesorderid"
+      ],
+      "description": "Join order detail to order header on salesorderid to attach dates, customer, salesperson, and territory to each line.",
+      "aliases": [
+        "order lines",
+        "sales order detail"
+      ]
+    },
+    "order_product": {
+      "constraint_name": "salesorderdetail_productid_fkey",
+      "source_relation": "sales.salesorderdetail",
+      "target_relation": "production.product",
+      "source_columns": [
+        "productid"
+      ],
+      "target_columns": [
+        "productid"
+      ],
+      "description": "Join order detail to product on productid to obtain product names and attributes for sold lines.",
+      "aliases": [
+        "ordered product"
+      ]
+    }
+  },
+  "join_paths": {
+    "employee_identity": {
+      "description": "Resolve employee names and identities from employment records.",
+      "relationships": [
+        "employee_person"
+      ],
+      "trigger_terms": [
+        "employee",
+        "staff",
+        "hire",
+        "job"
+      ]
+    },
+    "employee_department": {
+      "description": "Resolve effective-dated employee assignments to departments, employees, and optional identities.",
+      "relationships": [
+        "assignment_employee",
+        "assignment_department",
+        "employee_person"
+      ],
+      "trigger_terms": [
+        "employee",
+        "department",
+        "assignment"
+      ]
+    },
+    "sales_order_fulfillment": {
+      "description": "Traverse an order line to its header, customer, salesperson, territory, and product.",
+      "relationships": [
+        "order_detail",
+        "order_customer",
+        "order_salesperson",
+        "order_territory",
+        "order_product"
+      ],
+      "trigger_terms": [
+        "order",
+        "sales",
+        "revenue",
+        "customer",
+        "salesperson",
+        "territory"
+      ]
+    },
+    "customer_identity": {
+      "description": "Resolve individual customer names and their assigned sales territory.",
+      "relationships": [
+        "customer_person",
+        "customer_territory"
+      ],
+      "trigger_terms": [
+        "customer",
+        "buyer",
+        "client"
+      ]
+    },
+    "salesperson_performance": {
+      "description": "Resolve salesperson employment identity, person name, and assigned territory.",
+      "relationships": [
+        "salesperson_employee",
+        "employee_person",
+        "salesperson_territory"
+      ],
+      "trigger_terms": [
+        "salesperson",
+        "quota",
+        "commission",
+        "sales"
+      ]
+    },
+    "inventory_product_location": {
+      "description": "Resolve inventory quantities to product attributes and physical storage locations.",
+      "relationships": [
+        "inventory_product",
+        "inventory_location"
+      ],
+      "trigger_terms": [
+        "inventory",
+        "stock",
+        "warehouse",
+        "product"
+      ]
+    }
+  },
+  "metrics": {
+    "revenue": {
+      "description": "Net transaction revenue after line-level discount.",
+      "expression": "SUM(sales.salesorderdetail.orderqty * sales.salesorderdetail.unitprice * (1 - sales.salesorderdetail.unitpricediscount))",
+      "aliases": [
+        "line amount",
+        "sales amount",
+        "net sales",
+        "turnover"
+      ],
+      "grain": "one sales order line per input row",
+      "column_references": [
+        "sales.salesorderdetail.orderqty",
+        "sales.salesorderdetail.unitprice",
+        "sales.salesorderdetail.unitpricediscount"
+      ],
+      "join_path": "sales_order_fulfillment"
+    },
+    "units_sold": {
+      "description": "Units sold from transactional order lines.",
+      "expression": "SUM(sales.salesorderdetail.orderqty)",
+      "aliases": [
+        "quantity sold",
+        "units sold",
+        "qty"
+      ],
+      "grain": "one sales order line per input row",
+      "column_references": [
+        "sales.salesorderdetail.orderqty"
+      ],
+      "join_path": "sales_order_fulfillment"
+    },
+    "discount_amount": {
+      "description": "Discount amount granted on sales order lines.",
+      "expression": "SUM(sales.salesorderdetail.orderqty * sales.salesorderdetail.unitprice * sales.salesorderdetail.unitpricediscount)",
+      "aliases": [
+        "discount",
+        "sales discount"
+      ],
+      "grain": "one sales order line per input row",
+      "column_references": [
+        "sales.salesorderdetail.orderqty",
+        "sales.salesorderdetail.unitprice",
+        "sales.salesorderdetail.unitpricediscount"
+      ],
+      "join_path": "sales_order_fulfillment"
+    },
+    "order_total": {
+      "description": "Recorded order total including subtotal, tax, and freight.",
+      "expression": "SUM(sales.salesorderheader.totaldue)",
+      "aliases": [
+        "total order value",
+        "total due"
+      ],
+      "grain": "one sales order header per input row",
+      "column_references": [
+        "sales.salesorderheader.totaldue"
+      ],
+      "join_path": "sales_order_fulfillment"
+    },
+    "average_order_value": {
+      "description": "Average recorded transaction amount per distinct order.",
+      "expression": "AVG(order_totals.totaldue) after selecting one total per salesorderid",
+      "aliases": [
+        "average order value",
+        "aov"
+      ],
+      "grain": "one distinct sales order",
+      "column_references": [
+        "sales.salesorderheader.salesorderid",
+        "sales.salesorderheader.totaldue"
+      ],
+      "join_path": "sales_order_fulfillment"
+    },
+    "inventory_quantity": {
+      "description": "Quantity on hand by product and storage location.",
+      "expression": "SUM(production.productinventory.quantity)",
+      "aliases": [
+        "quantity on hand",
+        "stock quantity"
+      ],
+      "grain": "one product and location inventory row per input record",
+      "column_references": [
+        "production.productinventory.quantity",
+        "production.productinventory.productid",
+        "production.productinventory.locationid"
+      ],
+      "join_path": "inventory_product_location"
+    },
+    "sales_quota_attainment": {
+      "description": "Salesperson year-to-date sales divided by assigned quota.",
+      "expression": "sales.salesperson.salesytd / NULLIF(sales.salesperson.salesquota, 0)",
+      "aliases": [
+        "quota attainment",
+        "percent of quota",
+        "sales target attainment"
+      ],
+      "grain": "one salesperson",
+      "column_references": [
+        "sales.salesperson.salesytd",
+        "sales.salesperson.salesquota"
+      ],
+      "join_path": "salesperson_performance"
+    }
+  },
+  "date_columns": {
+    "sales_order_date": {
+      "description": "Canonical date for transaction analytics and sales time windows.",
+      "column_reference": "sales.salesorderheader.orderdate",
+      "aliases": [
+        "order date",
+        "sales date",
+        "purchase date"
+      ]
+    },
+    "shipment_date": {
+      "description": "Date used for fulfillment and shipment analysis rather than order placement.",
+      "column_reference": "sales.salesorderheader.shipdate",
+      "aliases": [
+        "ship date",
+        "shipping date"
+      ]
+    },
+    "employee_hire_date": {
+      "description": "Canonical date for employee hiring and tenure analysis.",
+      "column_reference": "humanresources.employee.hiredate",
+      "aliases": [
+        "hire date",
+        "joined date"
+      ]
+    },
+    "department_assignment_start": {
+      "description": "Start of an employee's department assignment period.",
+      "column_reference": "humanresources.employeedepartmenthistory.startdate",
+      "aliases": [
+        "assignment date",
+        "department start date"
+      ]
+    },
+    "product_launch_date": {
+      "description": "Date from which a product is available for sale.",
+      "column_reference": "production.product.sellstartdate",
+      "aliases": [
+        "launch date",
+        "sell start date"
+      ]
+    }
+  },
+  "terminology": {
+    "revenue": {
+      "description": "Discount-adjusted sales value calculated from order line quantities and transaction unit prices.",
+      "synonyms": [
+        "line amount",
+        "sales amount",
+        "net sales",
+        "turnover"
+      ],
+      "related_object_references": [
+        "sales.salesorderdetail.orderqty",
+        "sales.salesorderdetail.unitprice",
+        "sales.salesorderdetail.unitpricediscount"
+      ]
+    },
+    "quantity": {
+      "description": "A count of physical units; context determines whether this means units sold or inventory on hand.",
+      "synonyms": [
+        "qty",
+        "units",
+        "unit count"
+      ],
+      "related_object_references": [
+        "sales.salesorderdetail.orderqty",
+        "production.productinventory.quantity"
+      ]
+    },
+    "year over year": {
+      "description": "Comparison between values from two successive calendar years.",
+      "synonyms": [
+        "yoy",
+        "year-on-year",
+        "annual growth"
+      ]
+    },
+    "employee": {
+      "description": "A person represented in humanresources.employee with an employment record.",
+      "synonyms": [
+        "staff",
+        "workers",
+        "personnel"
+      ],
+      "related_object_references": [
+        "humanresources.employee"
+      ]
+    },
+    "hire": {
+      "description": "The event or date of an employee beginning employment.",
+      "synonyms": [
+        "hired",
+        "hiring",
+        "joined"
+      ],
+      "related_object_references": [
+        "humanresources.employee.hiredate"
+      ]
+    },
+    "job": {
+      "description": "An employee's current role classification.",
+      "synonyms": [
+        "role",
+        "position"
+      ],
+      "related_object_references": [
+        "humanresources.employee.jobtitle"
+      ]
+    },
+    "department": {
+      "description": "An organizational unit with employees assigned through effective-dated history.",
+      "synonyms": [
+        "organization unit",
+        "org unit",
+        "business unit"
+      ],
+      "related_object_references": [
+        "humanresources.department"
+      ]
+    },
+    "assignment": {
+      "description": "An effective-dated employee placement in a department.",
+      "synonyms": [
+        "placement",
+        "posting"
+      ],
+      "related_object_references": [
+        "humanresources.employeedepartmenthistory"
+      ]
+    },
+    "order": {
+      "description": "A sales transaction represented by a header and zero or more item lines.",
+      "synonyms": [
+        "orders",
+        "purchase",
+        "transaction"
+      ],
+      "related_object_references": [
+        "sales.salesorderheader",
+        "sales.salesorderdetail"
+      ]
+    },
+    "customer": {
+      "description": "The buyer linked to one or more sales orders.",
+      "synonyms": [
+        "buyers",
+        "clients",
+        "customers",
+        "buyer",
+        "client"
+      ],
+      "related_object_references": [
+        "sales.customer",
+        "person.person"
+      ]
+    },
+    "salesperson": {
+      "description": "An employee assigned to sell and tracked by sales performance measures.",
+      "synonyms": [
+        "sales representative",
+        "sales rep",
+        "rep"
+      ],
+      "related_object_references": [
+        "sales.salesperson"
+      ]
+    },
+    "territory": {
+      "description": "A sales geographic area used by orders, customers, and salespeople.",
+      "synonyms": [
+        "sales region",
+        "region"
+      ],
+      "related_object_references": [
+        "sales.salesterritory"
+      ]
+    },
+    "product": {
+      "description": "A sellable item represented by product master data.",
+      "synonyms": [
+        "item",
+        "sku",
+        "merchandise"
+      ],
+      "related_object_references": [
+        "production.product"
+      ]
+    },
+    "inventory": {
+      "description": "Physical quantity on hand by product and location.",
+      "synonyms": [
+        "stock",
+        "on hand",
+        "warehouse stock"
+      ],
+      "related_object_references": [
+        "production.productinventory"
+      ]
+    },
+    "warehouse": {
+      "description": "A physical product storage location.",
+      "synonyms": [
+        "storage location",
+        "stockroom"
+      ],
+      "related_object_references": [
+        "production.location"
+      ]
+    },
+    "quota": {
+      "description": "A salesperson target against which sales performance can be compared.",
+      "synonyms": [
+        "sales target"
+      ],
+      "related_object_references": [
+        "sales.salesperson.salesquota"
+      ]
+    },
+    "commission": {
+      "description": "The decimal commission rate assigned to a salesperson.",
+      "synonyms": [
+        "commission rate"
+      ],
+      "related_object_references": [
+        "sales.salesperson.commissionpct"
+      ]
+    }
+  },
+  "ambiguous_terms": {
+    "date": {
+      "description": "The requested date column depends on the business event being analyzed.",
+      "candidate_references": [
+        "sales.salesorderheader.orderdate",
+        "sales.salesorderheader.duedate",
+        "sales.salesorderheader.shipdate",
+        "humanresources.employee.hiredate",
+        "production.product.sellstartdate"
+      ],
+      "clarification": "Use orderdate for order events, shipdate for fulfillment, hiredate for employment, and sellstartdate for product launches."
+    },
+    "quantity": {
+      "description": "Quantity may mean transactional units sold or physical inventory on hand.",
+      "candidate_references": [
+        "sales.salesorderdetail.orderqty",
+        "production.productinventory.quantity"
+      ],
+      "clarification": "Use salesorderdetail.orderqty for units sold and productinventory.quantity for stock on hand."
+    },
+    "sales": {
+      "description": "Sales may mean transaction revenue, units, a salesperson, or an organization territory metric.",
+      "candidate_references": [
+        "sales.salesorderheader.totaldue",
+        "sales.salesorderdetail.orderqty",
+        "sales.salesperson.salesytd",
+        "sales.salesterritory.salesytd"
+      ],
+      "clarification": "Use order-line revenue for transaction sales, salesperson metrics for representative performance, and territory metrics only for captured territory totals."
+    },
+    "name": {
+      "description": "Names exist for people, products, departments, locations, and territories.",
+      "candidate_references": [
+        "person.person.firstname",
+        "person.person.lastname",
+        "production.product.name",
+        "humanresources.department.name",
+        "production.location.name",
+        "sales.salesterritory.name"
+      ],
+      "clarification": "Resolve name to the requested object and join through a validated approved relationship when necessary."
+    }
+  },
+  "routines": {}
+}

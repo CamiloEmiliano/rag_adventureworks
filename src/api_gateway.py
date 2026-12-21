@@ -22,6 +22,7 @@ from guardrails import InputGuardrailEngine
 from models import QueryPayload, StandardResponse
 from retriever import SchemaRetriever
 from router import QueryRouterEngine
+from semantic_layer import get_default_semantic_catalog
 
 retriever_instance: SchemaRetriever | None = None
 logger = logging.getLogger(__name__)
@@ -80,9 +81,10 @@ async def lifespan(app: FastAPI):
         print("\n=== SYSTEM INITIALIZATION STARTING ===")
         print("Step 1: Discovering schemas dynamically from local PostgreSQL...")
         db_catalog = harvest_database_schema()
+        semantic_catalog = get_default_semantic_catalog()
 
         print("Step 2: Activating local Ollama embedding index...")
-        retriever_instance = SchemaRetriever(db_catalog)
+        retriever_instance = SchemaRetriever(db_catalog, semantic_catalog)
         print("=== CHANNELS OPERATIONAL AND SAFE ===\n")
     except Exception as exc:
         print(f"\nCRITICAL INITIALIZATION FAILURE: {exc}\n")
