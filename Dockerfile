@@ -1,21 +1,36 @@
-FROM python:3.13-slim
+FROM python:3.13-slim AS builder
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /build
+
+RUN python -m venv /opt/venv
+
+ENV PATH="/opt/venv/bin:${PATH}"
+
+COPY requirements.lock.txt ./requirements.lock.txt
+
+RUN python -m pip install \
+        --require-hashes \
+        -r requirements.lock.txt
+
+FROM python:3.13-slim AS runtime
+
+ENV HOME=/home/app \
+    PATH="/opt/venv/bin:${PATH}" \
+    PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     PYTHONPATH=/app/src
+
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --create-home --home-dir /home/app app
 
 WORKDIR /app
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential \
-    && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=app:app src/ ./src/
 
-COPY requirements.txt ./requirements.txt
-
-RUN pip install --upgrade pip \
-    && pip install -r requirements.txt
-
-COPY . .
+USER app
 
 CMD ["python", "src/api_gateway.py"]
