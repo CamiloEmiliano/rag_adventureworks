@@ -238,7 +238,6 @@ txt2sql_adventureworks/
 ├── LICENSE
 ├── README.md
 ├── Dockerfile
-├── calc.py
 ├── docker-compose.yml
 ├── db/
 │   ├── README.md
