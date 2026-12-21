@@ -5,9 +5,14 @@ from pydantic import ValidationError
 
 from models import (
     ChatTurn,
+    ColumnMetadata,
     GeneratedSql,
     QueryPayload,
     QueryRoute,
+    RelationKind,
+    RelationMetadata,
+    RelationshipMetadata,
+    SchemaCatalog,
     SqlExecutionResult,
     SqlValidationOutcome,
     StandardResponse,
@@ -70,6 +75,88 @@ class DomainModelTests(unittest.TestCase):
     def test_execution_result_rejects_negative_total(self) -> None:
         with self.assertRaises(ValidationError):
             SqlExecutionResult(columns=[], rows=[], total_records=-1)
+
+
+class SchemaCatalogModelTests(unittest.TestCase):
+    def setUp(self) -> None:
+        person_id = ColumnMetadata(
+            name="businessentityid",
+            ordinal_position=1,
+            data_type="integer",
+            udt_name="int4",
+            is_nullable=False,
+            is_primary_key=True,
+        )
+        customer_person_id = ColumnMetadata(
+            name="personid",
+            ordinal_position=1,
+            data_type="integer",
+            udt_name="int4",
+            is_nullable=False,
+        )
+        self.person = RelationMetadata(
+            schema_name="person",
+            table_name="person",
+            object_type=RelationKind.TABLE,
+            columns=[person_id],
+            primary_key=["businessentityid"],
+            description="People represented as business entities.",
+        )
+        self.customer = RelationMetadata(
+            schema_name="sales",
+            table_name="customer",
+            object_type=RelationKind.TABLE,
+            columns=[customer_person_id],
+            description="Sales customers.",
+        )
+        self.relationship = RelationshipMetadata(
+            source_relation="sales.customer",
+            target_relation="person.person",
+            source_columns=["personid"],
+            target_columns=["businessentityid"],
+            constraint_name="customer_personid_fkey",
+        )
+
+    def test_catalog_projects_legacy_retriever_fields_with_rich_metadata(self) -> None:
+        catalog = SchemaCatalog(
+            relations={
+                "person.person": self.person,
+                "sales.customer": self.customer,
+            },
+            relationships=[self.relationship],
+        )
+
+        document = catalog.to_retriever_catalog()["sales.customer"]
+
+        self.assertEqual(document["schema"], "sales")
+        self.assertEqual(document["table_name"], "customer")
+        self.assertEqual(document["columns"], ["personid (integer)"])
+        self.assertEqual(document["description"], "Sales customers.")
+        self.assertEqual(document["column_metadata"][0]["name"], "personid")
+        self.assertEqual(document["relationships"][0]["target_relation"], "person.person")
+
+    def test_catalog_rejects_missing_relationship_endpoint(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "endpoint not present"):
+            SchemaCatalog(
+                relations={"person.person": self.person},
+                relationships=[self.relationship],
+            )
+
+    def test_catalog_rejects_unknown_relationship_columns(self) -> None:
+        relationship = self.relationship.model_copy(update={"source_columns": ["customerid"]})
+
+        with self.assertRaisesRegex(ValidationError, "unknown columns"):
+            SchemaCatalog(
+                relations={
+                    "person.person": self.person,
+                    "sales.customer": self.customer,
+                },
+                relationships=[relationship],
+            )
+
+    def test_catalog_rejects_relation_key_that_does_not_match_object(self) -> None:
+        with self.assertRaisesRegex(ValidationError, "does not match"):
+            SchemaCatalog(relations={"sales.customer": self.person})
 
 
 if __name__ == "__main__":

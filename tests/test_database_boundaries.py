@@ -5,6 +5,7 @@ import psycopg2
 
 import config
 import database
+from models import RelationKind, RoutineKind
 
 
 class DatabaseHostConfigurationTests(unittest.TestCase):
@@ -47,64 +48,419 @@ class DatabaseConnectionTests(unittest.TestCase):
 
 
 class DatabaseSchemaHarvestTests(unittest.TestCase):
+    @staticmethod
+    def build_rich_metadata_rows() -> list[list[tuple]]:
+        relation_rows = [
+            (
+                "sales",
+                "employee_order_summary",
+                "v",
+                "Employee order totals by year.",
+                None,
+                "employeeid",
+                1,
+                "integer",
+                "int4",
+                True,
+                None,
+                None,
+            ),
+            (
+                "humanresources",
+                "employee",
+                "r",
+                "Employment records.",
+                8,
+                "nationalidnumber",
+                2,
+                "character varying(15)",
+                "varchar",
+                False,
+                None,
+                8,
+            ),
+            (
+                "person",
+                "person",
+                "r",
+                "Business entities representing people.",
+                50,
+                "businessentityid",
+                1,
+                "integer",
+                "int4",
+                False,
+                None,
+                50,
+            ),
+            (
+                "humanresources",
+                "employee",
+                "r",
+                "Employment records.",
+                8,
+                "jobtitle",
+                3,
+                "character varying(100)",
+                "varchar",
+                False,
+                None,
+                7,
+            ),
+            (
+                "humanresources",
+                "employee",
+                "r",
+                "Employment records.",
+                8,
+                "businessentityid",
+                1,
+                "integer",
+                "int4",
+                False,
+                None,
+                8,
+            ),
+        ]
+        constraint_rows = [
+            (
+                "humanresources",
+                "employee",
+                "employee_pkey",
+                "p",
+                ["businessentityid"],
+                None,
+                None,
+                [],
+                "PRIMARY KEY (businessentityid)",
+                True,
+                False,
+                False,
+                None,
+                None,
+                None,
+            ),
+            (
+                "humanresources",
+                "employee",
+                "employee_businessentityid_fkey",
+                "f",
+                ["businessentityid"],
+                "person",
+                "person",
+                ["businessentityid"],
+                "FOREIGN KEY (businessentityid) REFERENCES person.person(businessentityid)",
+                True,
+                False,
+                False,
+                "a",
+                "a",
+                "s",
+            ),
+            (
+                "humanresources",
+                "employee",
+                "employee_jobtitle_check",
+                "c",
+                ["jobtitle"],
+                None,
+                None,
+                [],
+                "CHECK (jobtitle <> '')",
+                True,
+                False,
+                False,
+                None,
+                None,
+                None,
+            ),
+            (
+                "humanresources",
+                "employee",
+                "employee_nationalidnumber_key",
+                "u",
+                ["nationalidnumber"],
+                None,
+                None,
+                [],
+                "UNIQUE (nationalidnumber)",
+                True,
+                False,
+                False,
+                None,
+                None,
+                None,
+            ),
+            (
+                "person",
+                "person",
+                "person_pkey",
+                "p",
+                ["businessentityid"],
+                None,
+                None,
+                [],
+                "PRIMARY KEY (businessentityid)",
+                True,
+                False,
+                False,
+                None,
+                None,
+                None,
+            ),
+        ]
+        index_rows = [
+            (
+                "humanresources",
+                "employee",
+                "employee_jobtitle_idx",
+                False,
+                False,
+                True,
+                True,
+                ["jobtitle"],
+                "CREATE INDEX employee_jobtitle_idx ON humanresources.employee (jobtitle)",
+                None,
+            ),
+            (
+                "humanresources",
+                "employee",
+                "employee_pkey",
+                True,
+                True,
+                True,
+                True,
+                ["businessentityid"],
+                "CREATE UNIQUE INDEX employee_pkey ON humanresources.employee (businessentityid)",
+                None,
+            ),
+        ]
+        routine_rows = [
+            (
+                "sales",
+                "get_order_total",
+                "f",
+                "order_id integer",
+                "numeric",
+                "sql",
+                "i",
+                "s",
+                False,
+                "CREATE FUNCTION sales.get_order_total(integer) RETURNS numeric AS "
+                "'SELECT sum(totaldue) FROM sales.salesorderheader WHERE salesorderid = $1' "
+                "LANGUAGE SQL IMMUTABLE",
+            ),
+            (
+                "sales",
+                "refresh_order_totals",
+                "p",
+                "",
+                "void",
+                "plpgsql",
+                "v",
+                "u",
+                True,
+                "CREATE PROCEDURE sales.refresh_order_totals() AS "
+                "'BEGIN UPDATE work SET x = 1; END'",
+            ),
+        ]
+        return [relation_rows, constraint_rows, index_rows, routine_rows]
+
     @patch("database.get_db_connection")
-    def test_harvest_database_schema_builds_catalog_and_closes_resources(
+    def test_harvest_database_schema_builds_deterministic_catalog_and_closes_resources(
         self, get_db_connection
     ) -> None:
         connection = Mock()
         cursor = Mock()
         connection.cursor.return_value = cursor
         get_db_connection.return_value = connection
-        cursor.fetchall.side_effect = [
-            [("humanresources", "department"), ("sales", "salesorderheader")],
-            [("departmentid", "integer"), ("name", "character varying")],
-            [("salesorderid", "integer"), ("orderdate", "timestamp")],
-        ]
+        cursor.fetchall.side_effect = self.build_rich_metadata_rows()
 
-        catalog = database.harvest_database_schema()
+        catalog = database.harvest_database_schema(
+            approved_read_only_functions={"sales.get_order_total(order_id integer)"}
+        )
 
         self.assertEqual(
-            catalog,
-            {
-                "humanresources.department": {
-                    "schema": "humanresources",
-                    "table_name": "department",
-                    "columns": [
-                        "departmentid (integer)",
-                        "name (character varying)",
-                    ],
-                    "description": (
-                        "Table humanresources.department containing columns: "
-                        "departmentid, name. This table belongs to the business "
-                        "domain of humanresources."
-                    ),
-                },
-                "sales.salesorderheader": {
-                    "schema": "sales",
-                    "table_name": "salesorderheader",
-                    "columns": [
-                        "salesorderid (integer)",
-                        "orderdate (timestamp)",
-                    ],
-                    "description": (
-                        "Table sales.salesorderheader containing columns: "
-                        "salesorderid, orderdate. This table belongs to the business "
-                        "domain of sales."
-                    ),
-                },
-            },
+            list(catalog.relations),
+            [
+                "humanresources.employee",
+                "person.person",
+                "sales.employee_order_summary",
+            ],
         )
-        self.assertIn("information_schema.tables", cursor.execute.call_args_list[0].args[0])
+        employee = catalog.relations["humanresources.employee"]
+        self.assertEqual(employee.object_type, RelationKind.TABLE)
+        self.assertEqual(employee.primary_key, ["businessentityid"])
         self.assertEqual(
-            cursor.execute.call_args_list[1].args[1],
-            ("humanresources", "department"),
+            [column.name for column in employee.columns],
+            ["businessentityid", "nationalidnumber", "jobtitle"],
+        )
+        self.assertTrue(employee.columns[0].is_primary_key)
+        self.assertTrue(employee.columns[1].is_unique)
+        self.assertEqual(
+            [item.name for item in employee.indexes], sorted(item.name for item in employee.indexes)
         )
         self.assertEqual(
-            cursor.execute.call_args_list[2].args[1],
-            ("sales", "salesorderheader"),
+            {item.constraint_type.value for item in employee.constraints},
+            {"primary_key", "foreign_key", "check", "unique"},
+        )
+        self.assertEqual(
+            catalog.relations["sales.employee_order_summary"].object_type, RelationKind.VIEW
+        )
+
+        self.assertEqual(len(catalog.relationships), 1)
+        relationship = catalog.relationships[0]
+        self.assertEqual(relationship.source_relation, "humanresources.employee")
+        self.assertEqual(relationship.target_relation, "person.person")
+        self.assertEqual(relationship.source_columns, ["businessentityid"])
+        self.assertEqual(relationship.target_columns, ["businessentityid"])
+
+        self.assertEqual(len(catalog.routines), 2)
+        function, procedure = catalog.routines
+        self.assertEqual(function.routine_type, RoutineKind.FUNCTION)
+        self.assertTrue(function.read_only_approved)
+        self.assertEqual(procedure.routine_type, RoutineKind.PROCEDURE)
+        self.assertFalse(procedure.read_only_approved)
+        connection.set_session.assert_called_once_with(readonly=True, autocommit=False)
+        connection.rollback.assert_called_once_with()
+
+        legacy_document = catalog.to_retriever_catalog()["humanresources.employee"]
+        self.assertEqual(legacy_document["schema"], "humanresources")
+        self.assertEqual(legacy_document["table_name"], "employee")
+        self.assertEqual(
+            legacy_document["columns"],
+            [
+                "businessentityid (integer)",
+                "nationalidnumber (character varying(15))",
+                "jobtitle (character varying(100))",
+            ],
+        )
+        self.assertEqual(legacy_document["relationships"][0]["target_relation"], "person.person")
+        self.assertEqual(
+            [call.args[0] for call in cursor.execute.call_args_list],
+            [
+                database.RELATION_METADATA_QUERY,
+                database.CONSTRAINT_METADATA_QUERY,
+                database.INDEX_METADATA_QUERY,
+                database.ROUTINE_METADATA_QUERY,
+            ],
         )
         cursor.close.assert_called_once_with()
         connection.close.assert_called_once_with()
+
+    @patch("database.get_db_connection")
+    def test_harvest_database_schema_does_not_approve_unlisted_function(
+        self, get_db_connection
+    ) -> None:
+        connection = Mock()
+        cursor = Mock()
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+        cursor.fetchall.side_effect = self.build_rich_metadata_rows()
+
+        catalog = database.harvest_database_schema()
+
+        function = next(
+            routine for routine in catalog.routines if routine.routine_type is RoutineKind.FUNCTION
+        )
+        self.assertFalse(function.read_only_approved)
+        self.assertIn("not explicitly approved", function.approval_reason)
+
+    @patch("database.get_db_connection")
+    def test_harvest_database_schema_is_deterministic_for_large_catalog(
+        self, get_db_connection
+    ) -> None:
+        connection = Mock()
+        cursor = Mock()
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+        relation_rows = [
+            (
+                f"domain_{index % 4:02d}",
+                f"table_{index:03d}",
+                "r",
+                None,
+                index,
+                "id",
+                1,
+                "integer",
+                "int4",
+                False,
+                None,
+                index,
+            )
+            for index in reversed(range(70))
+        ]
+        cursor.fetchall.side_effect = [relation_rows, [], [], []]
+
+        catalog = database.harvest_database_schema()
+
+        expected_names = sorted(f"domain_{index % 4:02d}.table_{index:03d}" for index in range(70))
+        self.assertEqual(list(catalog.relations), expected_names)
+        self.assertEqual(len(catalog.to_retriever_catalog()), 70)
+        self.assertTrue(all(relation.columns for relation in catalog.relations.values()))
+
+    @patch("database.get_db_connection")
+    def test_harvest_database_schema_samples_only_safe_columns(self, get_db_connection) -> None:
+        connection = Mock()
+        cursor = Mock()
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+        relation_rows = [
+            (
+                "sales",
+                "order_status",
+                "r",
+                None,
+                2,
+                "customer_email",
+                1,
+                "character varying(100)",
+                "varchar",
+                False,
+                None,
+                2,
+            ),
+            (
+                "sales",
+                "order_status",
+                "r",
+                None,
+                2,
+                "status",
+                2,
+                "character varying(20)",
+                "varchar",
+                False,
+                None,
+                2,
+            ),
+        ]
+        cursor.fetchall.side_effect = [
+            relation_rows,
+            [("  In\nProgress  ",)],
+            [],
+            [],
+            [],
+        ]
+
+        catalog = database.harvest_database_schema(include_samples=True, max_samples=1)
+
+        columns = {
+            column.name: column for column in catalog.relations["sales.order_status"].columns
+        }
+        self.assertEqual(columns["customer_email"].sample_values, [])
+        self.assertEqual(columns["status"].sample_values, ["In Progress"])
+        sample_query = cursor.execute.call_args_list[1]
+        self.assertIn("SELECT DISTINCT", str(sample_query.args[0]))
+        self.assertEqual(sample_query.args[1], (1,))
+
+    @patch("database.get_db_connection")
+    def test_harvest_database_schema_rejects_invalid_sample_limit(self, get_db_connection) -> None:
+        with self.assertRaisesRegex(ValueError, "max_samples"):
+            database.harvest_database_schema(max_samples=0)
+
+        get_db_connection.assert_not_called()
 
 
 class DatabaseExecutionTests(unittest.TestCase):

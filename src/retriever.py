@@ -1,14 +1,23 @@
+from typing import Any
+
 from config import TOP_K_TABLES
 from embeddings import calculate_similarity, get_embedding
+from models import SchemaCatalog
 
 
 class SchemaRetriever:
-    def __init__(self, db_catalog: dict):
-        """
-        Initializes the retriever with the harvested database catalog
-        and builds an in-memory vector cache of the table definitions.
-        """
-        self.catalog = db_catalog
+    def __init__(self, db_catalog: SchemaCatalog | dict[str, dict[str, Any]]):
+        """Build an embedding index from a typed or legacy schema catalog."""
+        if isinstance(db_catalog, SchemaCatalog):
+            self.schema_catalog: SchemaCatalog | None = db_catalog
+            self.catalog = db_catalog.to_retriever_catalog()
+            self.relationships = list(db_catalog.relationships)
+            self.routines = list(db_catalog.routines)
+        else:
+            self.schema_catalog = None
+            self.catalog = db_catalog
+            self.relationships = []
+            self.routines = []
         self.cached_embeddings: dict[str, list[float]] = {}
         self._bootstrap_vector_cache()
 

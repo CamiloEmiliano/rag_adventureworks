@@ -1,6 +1,13 @@
 import unittest
 from unittest.mock import call, patch
 
+from models import (
+    ColumnMetadata,
+    RelationKind,
+    RelationMetadata,
+    RelationshipMetadata,
+    SchemaCatalog,
+)
 from retriever import SchemaRetriever
 
 
@@ -48,6 +55,61 @@ class SchemaRetrieverTests(unittest.TestCase):
                 call("Sales order headers and dates"),
                 call("Person identity and names"),
             ],
+        )
+
+    @patch("retriever.get_embedding", return_value=[1.0, 0.0])
+    def test_initialization_accepts_typed_catalog_and_exposes_graph_metadata(
+        self, get_embedding
+    ) -> None:
+        person_id = ColumnMetadata(
+            name="businessentityid",
+            ordinal_position=1,
+            data_type="integer",
+            udt_name="int4",
+            is_nullable=False,
+        )
+        customer_id = ColumnMetadata(
+            name="personid",
+            ordinal_position=1,
+            data_type="integer",
+            udt_name="int4",
+            is_nullable=False,
+        )
+        person = RelationMetadata(
+            schema_name="person",
+            table_name="person",
+            object_type=RelationKind.TABLE,
+            columns=[person_id],
+            description="Person records.",
+        )
+        customer = RelationMetadata(
+            schema_name="sales",
+            table_name="customer",
+            object_type=RelationKind.TABLE,
+            columns=[customer_id],
+            description="Customer records.",
+        )
+        relationship = RelationshipMetadata(
+            source_relation="sales.customer",
+            target_relation="person.person",
+            source_columns=["personid"],
+            target_columns=["businessentityid"],
+            constraint_name="customer_personid_fkey",
+        )
+        catalog = SchemaCatalog(
+            relations={"person.person": person, "sales.customer": customer},
+            relationships=[relationship],
+        )
+
+        retriever = SchemaRetriever(catalog)
+
+        self.assertIs(retriever.schema_catalog, catalog)
+        self.assertEqual(retriever.relationships, [relationship])
+        self.assertEqual(retriever.routines, [])
+        self.assertIn("column_metadata", retriever.catalog["person.person"])
+        self.assertEqual(
+            get_embedding.call_args_list,
+            [call("Person records."), call("Customer records.")],
         )
 
     @patch("retriever.calculate_similarity")
