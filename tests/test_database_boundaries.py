@@ -22,6 +22,10 @@ class DatabaseHostConfigurationTests(unittest.TestCase):
     def test_compatibility_settings_preserve_database_exports(self) -> None:
         self.assertIsInstance(config.DB_PORT, str)
         self.assertEqual(config.DB_PARAMS["port"], config.DB_PORT)
+        self.assertEqual(config.DB_USER, "adventureworks_readonly")
+        self.assertEqual(config.DB_PSWD, "runtime-password")
+        self.assertEqual(config.DB_PARAMS["user"], config.DB_USER)
+        self.assertEqual(config.DB_PARAMS["password"], config.DB_PSWD)
         self.assertGreater(config.DB_POOL_MIN_SIZE, 0)
         self.assertGreaterEqual(config.DB_POOL_MAX_SIZE, config.DB_POOL_MIN_SIZE)
         self.assertGreater(config.DB_MAX_QUERY_LENGTH, 0)
@@ -83,7 +87,7 @@ class DatabaseConnectionTests(unittest.TestCase):
 
         self.assertEqual(connection.rollback.call_count, 1)
         connection.set_session.assert_called_once_with(
-            readonly=False,
+            readonly=True,
             autocommit=False,
             isolation_level="READ COMMITTED",
         )

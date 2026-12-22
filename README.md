@@ -12,7 +12,8 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Bounded async offloading for startup, Ollama, retrieval, enrichment, and database work with request deadlines and concurrency limits.
 - Dependency-safe liveness/readiness endpoints for process, database, Ollama models, schema catalog, and runtime state.
 - A thin FastAPI transport layer backed by an injected analytics query service.
-- Pooled PostgreSQL execution with server-side row caps, pagination, independent total counts, and maximum SQL length.
+- Pooled PostgreSQL execution through a dedicated least-privilege role with server-side row caps, pagination, independent total counts, and maximum SQL length.
+- Database-granted read authority independent of application SQL validation, with runtime DML, DDL, temp-object, and sequence privileges denied.
 - PostgreSQL AST policy validation with explicit function/denial allowlists and a no-`ANALYZE` compilation check before execution.
 - Dynamic table, view, constraint, index, relationship, and routine harvesting at startup.
 - Versioned semantic metadata with schema-validated business descriptions, aliases, metrics, date roles, and approved join paths.
@@ -107,8 +108,9 @@ cp .env.example .env
 
 Expected variables:
 
-- POSTGRES_USER
-- POSTGRES_PSWD
+- POSTGRES_USER and POSTGRES_PSWD (database bootstrap administrator only)
+- APP_DATABASE_USER (runtime login; default: `adventureworks_readonly`)
+- APP_DATABASE_PSWD (runtime login password; must be distinct from the admin identity)
 - POSTGRES_HOST (local mode: `127.0.0.1`; Compose overrides this to `postgres`)
 - POSTGRES_PORT
 - POSTGRES_EXPOSE_PORT (Compose host port; default: `55432`)
@@ -163,7 +165,11 @@ docker compose up --build
 - Streamlit UI: `http://127.0.0.1:8501`
 - PostgreSQL: `127.0.0.1:55432` with database `AdventureWorks`
 
-The PostgreSQL volume is persisted between runs. To rerun first-run initialization from an empty database, remove the Compose PostgreSQL volume before restarting.
+The PostgreSQL volume is persisted between runs. To rerun first-run initialization from an empty database, remove the Compose PostgreSQL volume before restarting. For an existing development volume, apply the idempotent role script without resetting data:
+
+~~~bash
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/003_runtime_role.sql'
+~~~
 
 ### Run Ollama in Compose
 
@@ -179,7 +185,7 @@ docker compose --profile ollama exec ollama ollama pull qwen2.5-coder:7b
 docker compose --profile ollama up --build
 ~~~
 
-The database bootstrap is repeatable and resets only the demo `person`, `humanresources`, `production`, and `sales` schemas. See [db/README.md](db/README.md) for manual native-PostgreSQL usage and smoke-test details.
+The database bootstrap is repeatable and resets only the demo `person`, `humanresources`, `production`, and `sales` schemas. It also creates or hardens a dedicated runtime login with database connect, schema usage, and read-only table/view privileges only. The gateway uses this runtime identity; it never needs the bootstrap administrator password. See [db/README.md](db/README.md) for manual native-PostgreSQL usage, privilege verification, and smoke-test details.
 
 ## Usage
 
@@ -222,7 +228,7 @@ The current Ollama client, embedding functions, `SchemaRetriever`, database harv
 
 `src/retry_policy.py` centralizes the Phase 16 attempt budgets and failure classes. Input rejection and ambiguity never trigger SQL generation; insufficient retrieval abstains; schema/model generation receives one broader-retrieval retry after the initial attempt; generated SQL receives up to three in-call schema-repair attempts; database execution receives one correction pass. Exhausted states return sanitized terminal responses, while unexpected adapter faults still propagate to the gateway's 500 boundary.
 
-`src/sql_policy.py` parses generated SQL with PostgreSQL's grammar, requires one read-only `SELECT` tree, rejects comments, mutation/locking clauses, unapproved functions, and uncatalogued relations, and preserves the existing schema/column and semantic checks. `src/database.py` uses a lazy bounded connection pool and closes it with the FastAPI lifespan. Before counting rows, `execute_query_page()` compiles the validated query with `EXPLAIN (FORMAT JSON)` without `ANALYZE`, then wraps the original read-only SQL in server-side count and paged queries. `QueryService` receives at most its configured page size while retaining the true `total_records` value for the existing API response shape. The older `execute_query()` tuple function remains as a capped compatibility facade.
+`src/sql_policy.py` parses generated SQL with PostgreSQL's grammar, requires one read-only `SELECT` tree, rejects comments, mutation/locking clauses, unapproved functions, and uncatalogued relations, and preserves the existing schema/column and semantic checks. `src/database.py` uses `APP_DATABASE_*` for a dedicated runtime login and closes its lazy bounded pool with the FastAPI lifespan. Database authorization independently denies DML, DDL, temporary-object creation, sequence use, and inherited privilege escalation even when application validation is bypassed; transaction-level read-only mode remains an additional boundary. Before counting rows, `execute_query_page()` compiles the validated query with `EXPLAIN (FORMAT JSON)` without `ANALYZE`, then wraps the original read-only SQL in server-side count and paged queries. `QueryService` receives at most its configured page size while retaining the true `total_records` value for the existing API response shape. The older `execute_query()` tuple function remains as a capped compatibility facade.
 
 `src/async_runtime.py` offloads synchronous startup, Ollama, embedding/retrieval, and database orchestration work to a bounded thread pool. Admission and execution share one deadline, timed-out or cancelled callers stop waiting without releasing a worker slot early, and shutdown waits for submitted work before the database pool closes. Deadline failures return a sanitized 504 response while unexpected adapter failures retain the 500 boundary.
 
@@ -266,6 +272,7 @@ make format-check
 make typecheck
 make build
 make audit
+make validate-database-role  # Requires initialized PostgreSQL runtime credentials
 make validate-few-shot  # Requires the configured PostgreSQL database
 ~~~
 
@@ -304,7 +311,8 @@ txt2sql_adventureworks/
 │   ├── bootstrap.sql
 │   ├── init/
 │   │   ├── 001_schema.sql
-│   │   └── 002_seed.sql
+│   │   ├── 002_seed.sql
+│   │   └── 003_runtime_role.sql
 │   └── smoke_test.sql
 ├── generate_project_uml.py
 ├── project_uml.png
@@ -342,6 +350,7 @@ txt2sql_adventureworks/
 │   └── user_interface.py
 └── tests/
     ├── test_api_gateway_port.py
+    ├── test_database_role_integration.py
     ├── test_database_sql_validation.py
     ├── test_enrichment_normalization.py
     ├── test_generator_schema_validation.py

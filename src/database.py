@@ -323,7 +323,7 @@ def release_db_connection(connection: Any, *, discard: bool = False) -> None:
         if not discard:
             connection.rollback()
             connection.set_session(
-                readonly=False,
+                readonly=True,
                 autocommit=False,
                 isolation_level="READ COMMITTED",
             )

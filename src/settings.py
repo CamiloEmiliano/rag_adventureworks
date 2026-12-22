@@ -28,7 +28,9 @@ class AppSettings(BaseSettings):
     )
 
     postgres_user: str = Field(min_length=1)
-    postgres_pswd: SecretStr
+    postgres_pswd: SecretStr | None = None
+    app_database_user: str = Field(min_length=1)
+    app_database_pswd: SecretStr
     postgres_host: str = Field(min_length=1)
     postgres_port: int = Field(gt=0, le=65535)
     database_name: str = "AdventureWorks"
@@ -62,6 +64,12 @@ class AppSettings(BaseSettings):
         """Normalize the configured database host before allowlist checks."""
         return str(value).strip().lower()
 
+    @field_validator("postgres_user", "app_database_user", mode="before")
+    @classmethod
+    def normalize_role_identifiers(cls, value: Any) -> str:
+        """Trim role identifiers without changing their quoted case."""
+        return str(value).strip()
+
     @field_validator("db_allowed_hosts", mode="before")
     @classmethod
     def normalize_allowed_hosts(cls, value: Any) -> frozenset[str]:
@@ -77,8 +85,10 @@ class AppSettings(BaseSettings):
     @model_validator(mode="after")
     def validate_security_constraints(self) -> "AppSettings":
         """Reject untrusted database hosts and missing credentials."""
-        if not self.postgres_pswd.get_secret_value():
-            raise ValueError("POSTGRES_PSWD is required")
+        if not self.app_database_pswd.get_secret_value():
+            raise ValueError("APP_DATABASE_PSWD is required")
+        if self.app_database_user.casefold() == self.postgres_user.casefold():
+            raise ValueError("APP_DATABASE_USER must differ from POSTGRES_USER")
         if self.db_pool_min_size > self.db_pool_max_size:
             raise ValueError("database pool minimum cannot exceed maximum")
         if self.db_default_page_size > self.db_max_result_rows:
@@ -93,8 +103,8 @@ class AppSettings(BaseSettings):
 
     @property
     def db_password(self) -> str:
-        """Return the database password for the psycopg connection boundary."""
-        return self.postgres_pswd.get_secret_value()
+        """Return the least-privilege runtime password for psycopg."""
+        return self.app_database_pswd.get_secret_value()
 
     @property
     def api_key(self) -> str:
@@ -108,7 +118,7 @@ class AppSettings(BaseSettings):
         """Return parameters consumed by psycopg2.connect."""
         return {
             "dbname": self.database_name,
-            "user": self.postgres_user,
+            "user": self.app_database_user,
             "password": self.db_password,
             "host": self.postgres_host,
             "port": self.postgres_port,

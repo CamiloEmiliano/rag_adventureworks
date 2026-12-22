@@ -14,7 +14,9 @@ class AppSettingsTests(unittest.TestCase):
     def build_settings(**overrides: object) -> AppSettings:
         values = {
             "postgres_user": "postgres",
-            "postgres_pswd": "test-password",
+            "postgres_pswd": "admin-password",
+            "app_database_user": "adventureworks_readonly",
+            "app_database_pswd": "runtime-password",
             "postgres_host": "127.0.0.1",
             "postgres_port": 5432,
             "app_api_key": "test-api-key",
@@ -38,10 +40,18 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(settings.runtime_model_timeout_seconds, 120.0)
         self.assertEqual(settings.runtime_analytics_timeout_seconds, 180.0)
         self.assertEqual(settings.runtime_health_timeout_seconds, 3.0)
-        self.assertEqual(settings.db_params["password"], "test-password")
+        self.assertEqual(settings.db_params["user"], "adventureworks_readonly")
+        self.assertEqual(settings.db_params["password"], "runtime-password")
+        self.assertEqual(settings.db_params["password"], settings.db_password)
+        self.assertNotEqual(settings.db_params["password"], "admin-password")
         self.assertEqual(settings.api_key, "test-api-key")
-        self.assertNotIn("test-password", repr(settings.postgres_pswd))
+        self.assertNotIn("runtime-password", repr(settings.app_database_pswd))
         self.assertNotIn("test-api-key", repr(settings.app_api_key))
+
+    def test_runtime_role_identifier_preserves_postgres_case(self) -> None:
+        settings = self.build_settings(app_database_user="AdventureWorks_ReadOnly")
+
+        self.assertEqual(settings.db_params["user"], "AdventureWorks_ReadOnly")
 
     def test_csv_host_allowlist_is_normalized_and_merged_with_local_hosts(self) -> None:
         settings = self.build_settings(
@@ -60,8 +70,16 @@ class AppSettingsTests(unittest.TestCase):
             self.build_settings(postgres_host="database.example.com")
 
     def test_empty_database_password_is_rejected(self) -> None:
-        with self.assertRaisesRegex(ValidationError, "POSTGRES_PSWD is required"):
-            self.build_settings(postgres_pswd="")
+        with self.assertRaisesRegex(ValidationError, "APP_DATABASE_PSWD is required"):
+            self.build_settings(app_database_pswd="")
+
+    def test_runtime_database_role_cannot_reuse_bootstrap_superuser(self) -> None:
+        for role_name in ("postgres", "POSTGRES", "Postgres"):
+            with (
+                self.subTest(role_name=role_name),
+                self.assertRaisesRegex(ValidationError, "must differ from POSTGRES_USER"),
+            ):
+                self.build_settings(app_database_user=role_name)
 
     def test_enabled_auth_requires_an_api_key(self) -> None:
         with self.assertRaisesRegex(ValidationError, "APP_API_KEY is required"):
@@ -76,6 +94,8 @@ class AppSettingsTests(unittest.TestCase):
         invalid_values = (
             {"postgres_port": 0},
             {"postgres_port": 65536},
+            {"app_database_user": ""},
+            {"app_database_pswd": ""},
             {"db_query_timeout_ms": 0},
             {"db_pool_min_size": 0},
             {"db_pool_max_size": 0},
@@ -111,7 +131,8 @@ class AppSettingsTests(unittest.TestCase):
             home_env.write_text("POSTGRES_USER=home-user\nAPP_API_KEY=home-key\n", encoding="utf-8")
             project_env.write_text(
                 "POSTGRES_USER=project-user\n"
-                "POSTGRES_PSWD=project-password\n"
+                "APP_DATABASE_USER=adventureworks_readonly\n"
+                "APP_DATABASE_PSWD=runtime-password\n"
                 "POSTGRES_HOST=127.0.0.1\n"
                 "POSTGRES_PORT=5432\n"
                 "APP_API_KEY=project-key\n",
@@ -122,7 +143,8 @@ class AppSettingsTests(unittest.TestCase):
                 settings = AppSettings(_env_file=(home_env, project_env))
 
         self.assertEqual(settings.postgres_user, "project-user")
-        self.assertEqual(settings.db_password, "project-password")
+        self.assertEqual(settings.db_params["user"], "adventureworks_readonly")
+        self.assertEqual(settings.db_password, "runtime-password")
         self.assertEqual(settings.api_key, "project-key")
 
 

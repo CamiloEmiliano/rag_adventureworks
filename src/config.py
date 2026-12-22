@@ -9,7 +9,7 @@ except ValidationError as exc:
     raise RuntimeError("CRITICAL CONFIGURATION FAULT: Invalid application settings.") from exc
 
 # Compatibility exports for the current application modules.
-DB_USER = SETTINGS.postgres_user
+DB_USER = SETTINGS.app_database_user
 DB_PSWD = SETTINGS.db_password
 DB_HOST = SETTINGS.postgres_host
 DB_PORT = str(SETTINGS.postgres_port)

@@ -5,7 +5,9 @@ import os
 os.environ.update(
     {
         "POSTGRES_USER": "postgres",
-        "POSTGRES_PSWD": "test-password",
+        "POSTGRES_PSWD": "admin-password",
+        "APP_DATABASE_USER": "adventureworks_readonly",
+        "APP_DATABASE_PSWD": "runtime-password",
         "POSTGRES_HOST": "127.0.0.1",
         "POSTGRES_PORT": "5432",
         "APP_API_KEY": "test-api-key",
