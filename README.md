@@ -8,6 +8,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
+- Versioned LangChain prompts with bounded, join-aware schema/example packing and explicit omission reporting.
 - LangChain multi-granularity retrieval across tables, views, column groups, relationships, metrics, approved functions, and validated few-shot examples.
 - Typed query interpretation for entities, metrics, dimensions, filters, dates, grouping, ordering, explicit references, and unresolved ambiguity.
 - A local `ChatOllama` adapter behind the synchronous model protocol for interpretation, generation, conversational rewrite, and general chat.
@@ -129,6 +130,7 @@ Expected variables:
 - RUNTIME_MODEL_TIMEOUT_SECONDS (default: 120)
 - RUNTIME_ANALYTICS_TIMEOUT_SECONDS (default: 180)
 - RUNTIME_HEALTH_TIMEOUT_SECONDS (dependency probe deadline; default: 3)
+- PROMPT_CONTEXT_TOKEN_BUDGET (hard schema/example context budget; default: 6000 estimated tokens)
 - GATEWAY_HEALTH_TIMEOUT (Streamlit readiness discovery timeout; default: 5)
 - DB_POOL_MIN_SIZE and DB_POOL_MAX_SIZE (pooled connection bounds; defaults: 1 and 5)
 - DB_MAX_QUERY_LENGTH (maximum generated SQL length; default: 20000)
@@ -230,6 +232,8 @@ To add new business meaning, create the next semantic version, update the loader
 The synchronous `OllamaChatModelAdapter` maps application chat dictionaries to LangChain messages, invokes local `ChatOllama`, and returns the existing nested Ollama response shape. Generation, conversational rewrite, and general chat use this adapter without changing retry budgets, async offloading, or operation deadlines. `OllamaQueryAnalysisAdapter` requests a validated Pydantic `QueryAnalysis` through the same local backend and merges it with deterministic semantic-catalog extraction. Exact user intent is preserved, schema retrieval receives the structured facets, ambiguous requests clarify before retrieval or generation, and provider failure degrades to the semantic-only plan. `OllamaEmbeddingsAdapter` implements LangChain's `Embeddings` interface for local query and batch vectors while preserving the existing callable facade and failure shape. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
 
 `src/query_service.py` owns analytics orchestration: conversational rewriting, structured interpretation, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`. `SchemaRetriever` stores LangChain `Document` records in an in-memory vector store at relation, column-group, relationship, metric, approved-function, view, and validated-example granularity. Every document retains its source catalog and relation provenance; the public table retrieval method filters to table/view documents and keeps deterministic table ordering, while `retrieve_documents()` and `as_langchain_retriever()` expose independent granularities.
+
+`src/prompts/` owns versioned LangChain templates for analytics context, conversational rewrite, structured interpretation, SQL generation, schema repair, execution correction, and general chat. The context packer deduplicates schema candidates, prioritizes required relations and relationships, estimates prompt tokens, enforces the configured hard budget, and returns omitted relation/example/relationship identifiers. Required join-path endpoints are retained before optional candidate or example text; omission metadata is logged and remains available for later packing/evaluation consumers.
 
 `src/retry_policy.py` centralizes the Phase 16 attempt budgets and failure classes. Input rejection and ambiguity never trigger SQL generation; insufficient retrieval abstains; schema/model generation receives one broader-retrieval retry after the initial attempt; generated SQL receives up to three in-call schema-repair attempts; database execution receives one correction pass. Exhausted states return sanitized terminal responses, while unexpected adapter faults still propagate to the gateway's 500 boundary.
 
@@ -346,6 +350,10 @@ txt2sql_adventureworks/
 │   ├── health.py
 │   ├── models.py
 │   ├── prompt.txt
+│   ├── prompts/
+│   │   ├── __init__.py
+│   │   ├── packing.py
+│   │   └── templates.py
 │   ├── protocols.py
 │   ├── query_service.py
 │   ├── retriever.py
@@ -367,6 +375,7 @@ txt2sql_adventureworks/
     ├── test_guardrails.py
     ├── test_ollama_embeddings_adapter.py
     ├── test_ollama_model_adapter.py
+    ├── test_prompts.py
     ├── test_query_analysis.py
     ├── test_router_classification.py
     ├── test_router_import.py

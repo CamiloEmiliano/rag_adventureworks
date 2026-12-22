@@ -43,6 +43,7 @@ from models import (
     ReadinessResponse,
     StandardResponse,
 )
+from prompts import build_general_chat_message
 from protocols import SchemaRetrievalProvider
 from query_service import QueryService
 from retriever import SchemaRetriever
@@ -234,7 +235,7 @@ async def handle_query_ingress(
             response = await get_async_runtime().run_blocking(
                 ollama_chat_model.chat,
                 model=LLM_MODEL,
-                messages=[{"role": "user", "content": request.prompt}],
+                messages=[build_general_chat_message(request.prompt)],
                 timeout_seconds=RUNTIME_MODEL_TIMEOUT_SECONDS,
                 operation_name="general model chat",
             )

@@ -31,6 +31,7 @@ class DatabaseHostConfigurationTests(unittest.TestCase):
         self.assertGreater(config.DB_MAX_QUERY_LENGTH, 0)
         self.assertGreater(config.DB_MAX_RESULT_ROWS, 0)
         self.assertLessEqual(config.DB_DEFAULT_PAGE_SIZE, config.DB_MAX_RESULT_ROWS)
+        self.assertEqual(config.PROMPT_CONTEXT_TOKEN_BUDGET, 6_000)
 
 
 class DatabaseConnectionTests(unittest.TestCase):

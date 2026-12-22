@@ -2,6 +2,7 @@ import datetime
 
 from adapters.ollama_model import ollama_chat_model
 from config import LLM_MODEL
+from prompts import build_rewrite_prompt
 from semantic_layer import SemanticCatalog, get_default_semantic_catalog
 
 
@@ -40,22 +41,10 @@ class ContextEnrichmentEngine:
         if not chat_history or len(chat_history) == 0:
             return current_prompt
 
-        # Aggregate the last 3 conversational turns to guard the context frame window size
-        history_log = ""
-        for turn in chat_history[-3:]:
-            role = "User" if turn.get("role") == "user" else "Assistant"
-            history_log += f"{role}: {turn.get('content')}\n"
-        rewrite_instruction = f"""You are a precise data engineering query pre-processor.
-Review the following conversation history and the latest follow-up question from the user.
-Your task is to rewrite the follow-up question into a single, fully self-contained standalone question that retains all original intent and historical context references (such as pronouns or implicit subjects).
-Rules:
-- If the follow-up question is already independent and standalone, output it exactly as-is.
-- Do NOT output any introductory sentences, conversational filler, or explanatory text.
-- Output ONLY the clean rewritten question string.
-Conversation History:
-{history_log}
-Follow-up Question: {current_prompt}
-"""
+        rewrite_instruction = build_rewrite_prompt(
+            current_prompt=current_prompt,
+            chat_history=chat_history,
+        )
         response = ollama_chat_model.chat(
             model=LLM_MODEL,
             messages=[{"role": "user", "content": rewrite_instruction}],

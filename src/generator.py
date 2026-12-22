@@ -1,8 +1,14 @@
+import logging
 import re
 from typing import TYPE_CHECKING
 
 from adapters.ollama_model import ollama_chat_model
-from config import LLM_MODEL
+from config import LLM_MODEL, PROMPT_CONTEXT_TOKEN_BUDGET
+from prompts import (
+    build_schema_repair_message,
+    build_sql_generation_messages,
+    pack_retrieval_context,
+)
 from protocols import SchemaRecord
 from retry_policy import (
     DEFAULT_QUERY_RETRY_POLICY,
@@ -14,6 +20,8 @@ from sql_policy import validate_read_only_sql
 
 if TYPE_CHECKING:
     from protocols import SchemaSqlValidator, SemanticSqlValidator, SqlGenerationProvider
+
+logger = logging.getLogger(__name__)
 
 TABLE_REF_PATTERN = re.compile(
     r"\b(?:FROM|JOIN)\s+([a-z_][\w]*)\.([a-z_][\w]*)"
@@ -473,41 +481,48 @@ def generate_postgres_sql(
     Assembles the tight context prompt window and forces qwen2.5-coder
     to compile the natural language request into clear, multi-schema PostgreSQL.
     """
-    # 1. Format the isolated schemas into a clean text block
-    schema_context_blocks = []
-    for table in retrieved_tables:
-        col_lines = "\n".join([f"   - {col}" for col in table["columns"]])
-        schema_context_blocks.append(
-            f"Table: {table['schema']}.{table['table_name']}\nColumns:\n{col_lines}"
+    relation_names = {
+        f"{table['schema']}.{table['table_name']}".lower() for table in retrieved_tables
+    }
+    required_relations = {
+        relation_name for relation_name in relation_names if relation_name in enriched_query.lower()
+    }
+    required_relationships = {
+        str(relationship.get("constraint_name"))
+        for table in retrieved_tables
+        for relationship in table.get("relationships", [])
+        if str(relationship.get("constraint_name"))
+        and (
+            f"{table['schema']}.{table['table_name']}".lower() in required_relations
+            or str(relationship.get("target_relation", "")).lower() in required_relations
         )
-    context_str = "\n\n".join(schema_context_blocks)
+    }
+    packed_context = pack_retrieval_context(
+        retrieved_tables,
+        required_relations=required_relations,
+        required_relationships=required_relationships,
+        token_budget=PROMPT_CONTEXT_TOKEN_BUDGET,
+    )
+    if (
+        packed_context.omitted_relations
+        or packed_context.omitted_examples
+        or packed_context.omitted_relationships
+    ):
+        logger.info(
+            "Prompt context packed within budget: omitted_relations=%s omitted_examples=%s "
+            "omitted_relationships=%s",
+            packed_context.omitted_relations,
+            packed_context.omitted_examples,
+            packed_context.omitted_relationships,
+        )
     semantic_requirements = _build_prompt_semantic_requirements(enriched_query)
-    # 2. Construct a deterministic, strict system instruction profile
-    system_prompt = f"""You are an elite PostgreSQL database developer.
-Your task is to translate the user's request into a single, valid PostgreSQL query using ONLY the table schemas provided below.
-Available Database Table Schemas:
-{context_str}
-{semantic_requirements}
-Strict Execution Rules:
-1. Return ONLY the executable SQL statement string. Do NOT include introductory words, formatting markdown blocks, markdown ticks, or code explanations.
-2. You MUST use explicit schema prefixes for every table name (for example, 'humanresources.employee' instead of 'employee').
-3. Only use tables and columns that appear in the provided schemas. Never invent table names, column names, or aliases.
-4. If the request mentions a concept that is not clearly represented in the provided schemas, use the closest matching available columns rather than inventing new ones.
-5. Be structurally exact with column names. Do not invent, guess, or modify column attributes.
-6. For string matching or filters, use case-insensitive matching operators (like ILIKE) where appropriate to ensure query reliability.
-7. Do not reference tables such as 'salesperson' or 'salespersonquotahistory' unless they appear in the schema context.
-8. Canonical AdventureWorks sales metrics:
-    - Units sold = SUM(sales.salesorderdetail.orderqty)
-    - Revenue = SUM(sales.salesorderdetail.orderqty * sales.salesorderdetail.unitprice * (1 - sales.salesorderdetail.unitpricediscount))
-    - Date filters for orders must use sales.salesorderheader.orderdate after joining header/detail on salesorderid
-9. Prefer robust SQL that works for short business questions by choosing canonical columns and joins above when the user does not specify implementation details.
-"""
-    # 3. Request deterministic compilation from the local SLM
     try:
-        messages = [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": enriched_query},
-        ]
+        messages = build_sql_generation_messages(
+            enriched_query=enriched_query,
+            retrieved_tables=list(packed_context.tables),
+            semantic_requirements=semantic_requirements,
+            schema_context=packed_context.context_text,
+        )
 
         max_attempts = DEFAULT_QUERY_RETRY_POLICY.schema_repair_attempt_limit
         last_cleaned_sql = ""
@@ -544,13 +559,9 @@ Strict Execution Rules:
                         {"role": "assistant", "content": last_cleaned_sql},
                         {
                             "role": "user",
-                            "content": (
-                                "The SQL above is invalid against the provided schemas. "
-                                f"Validation errors: {validation_error}. "
-                                f"{_build_retry_guidance(validation_error)}"
-                                " Satisfy every missing prompt-specific requirement explicitly in the regenerated SQL. "
-                                "Regenerate a corrected query using only provided tables and columns. "
-                                "Return only SQL."
+                            "content": build_schema_repair_message(
+                                validation_error=str(validation_error),
+                                correction_guidance=_build_retry_guidance(validation_error),
                             ),
                         },
                     ]

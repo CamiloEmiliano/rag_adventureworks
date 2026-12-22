@@ -226,6 +226,29 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
 
         generator.validate_sql_semantics(self.edge_prompt, sql)
 
+    @patch("generator.logger.info")
+    @patch("generator.PROMPT_CONTEXT_TOKEN_BUDGET", 60)
+    @patch("generator.ollama_chat_model.chat")
+    def test_generate_postgres_sql_applies_prompt_context_budget(
+        self,
+        ollama_chat,
+        logger_info,
+    ) -> None:
+        ollama_chat.return_value = {
+            "message": {"content": ("SELECT sod.orderqty FROM sales.salesorderdetail sod")}
+        }
+
+        generator.generate_postgres_sql(
+            "Show sales.salesorderdetail orderqty",
+            self.retrieved_tables,
+        )
+
+        messages = ollama_chat.call_args.kwargs["messages"]
+        self.assertIn("Table: sales.salesorderdetail", messages[0]["content"])
+        self.assertNotIn("Table: sales.salesorderheader", messages[0]["content"])
+        logger_info.assert_called_once()
+        self.assertIn("sales.salesorderheader", logger_info.call_args.args[1])
+
     @patch(
         "generator.ollama_chat_model.chat",
         side_effect=RuntimeError("ollama is offline"),

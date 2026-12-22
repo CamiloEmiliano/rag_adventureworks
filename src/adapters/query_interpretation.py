@@ -6,6 +6,7 @@ import re
 from adapters.ollama_model import ollama_chat_model
 from config import LLM_MODEL
 from models import QueryAnalysis
+from prompts import build_query_analysis_system_prompt
 from semantic_layer import SemanticCatalog, get_default_semantic_catalog
 
 logger = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ class OllamaQueryAnalysisAdapter:
                 messages=[
                     {
                         "role": "system",
-                        "content": self._build_system_prompt(catalog),
+                        "content": build_query_analysis_system_prompt(catalog),
                     },
                     {
                         "role": "user",
@@ -269,47 +270,6 @@ class OllamaQueryAnalysisAdapter:
         relation_name, column_name = reference.lower().rsplit(".", 1)
         metadata = catalog.relations.get(relation_name)
         return metadata is not None and column_name in metadata.columns
-
-    @staticmethod
-    def _build_system_prompt(catalog: SemanticCatalog) -> str:
-        """Build compact semantic guidance for deterministic structured analysis."""
-        relations = "\n".join(
-            f"- {name}: {', '.join(metadata.aliases) or '(no aliases)'}"
-            for name, metadata in sorted(catalog.relations.items())
-        )
-        metrics = "\n".join(
-            f"- {name}: {', '.join(metadata.aliases) or '(no aliases)'}"
-            for name, metadata in sorted(catalog.metrics.items())
-        )
-        date_roles = "\n".join(
-            f"- {name}: {metadata.column_reference}; aliases: "
-            f"{', '.join(metadata.aliases) or '(none)'}"
-            for name, metadata in sorted(catalog.date_columns.items())
-        )
-        ambiguous_terms = "\n".join(
-            f"- {term}: {metadata.clarification}"
-            for term, metadata in sorted(catalog.ambiguous_terms.items())
-        )
-        return f"""You interpret AdventureWorks analytics questions into a stable query plan.
-Preserve original_query and normalized_query exactly as supplied.
-Use only canonical relation, metric, date-role, and column identifiers listed below.
-Represent unresolved business meaning as short, user-safe clarification questions in
-unresolved_ambiguities. Leave the list empty when context resolves the meaning.
-Do not invent tables, columns, metrics, filters, dates, grouping, or ordering.
-Requested filters must retain the user's condition without translating it into SQL.
-
-Canonical relations:
-{relations}
-
-Canonical metrics:
-{metrics}
-
-Canonical date roles:
-{date_roles}
-
-Ambiguous terms and approved clarifications:
-{ambiguous_terms}
-"""
 
 
 ollama_query_analyzer = OllamaQueryAnalysisAdapter()

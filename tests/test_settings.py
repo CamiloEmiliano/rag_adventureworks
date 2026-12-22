@@ -40,6 +40,7 @@ class AppSettingsTests(unittest.TestCase):
         self.assertEqual(settings.runtime_model_timeout_seconds, 120.0)
         self.assertEqual(settings.runtime_analytics_timeout_seconds, 180.0)
         self.assertEqual(settings.runtime_health_timeout_seconds, 3.0)
+        self.assertEqual(settings.prompt_context_token_budget, 6_000)
         self.assertEqual(settings.db_params["user"], "adventureworks_readonly")
         self.assertEqual(settings.db_params["password"], "runtime-password")
         self.assertEqual(settings.db_params["password"], settings.db_password)
@@ -108,6 +109,7 @@ class AppSettingsTests(unittest.TestCase):
             {"runtime_model_timeout_seconds": 0},
             {"runtime_analytics_timeout_seconds": 0},
             {"runtime_health_timeout_seconds": 0},
+            {"prompt_context_token_budget": 0},
             {"top_k_tables": 0},
         )
 

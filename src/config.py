@@ -37,6 +37,7 @@ RUNTIME_STARTUP_TIMEOUT_SECONDS = SETTINGS.runtime_startup_timeout_seconds
 RUNTIME_MODEL_TIMEOUT_SECONDS = SETTINGS.runtime_model_timeout_seconds
 RUNTIME_ANALYTICS_TIMEOUT_SECONDS = SETTINGS.runtime_analytics_timeout_seconds
 RUNTIME_HEALTH_TIMEOUT_SECONDS = SETTINGS.runtime_health_timeout_seconds
+PROMPT_CONTEXT_TOKEN_BUDGET = SETTINGS.prompt_context_token_budget
 
 EMBEDDING_MODEL = SETTINGS.embedding_model
 LLM_MODEL = SETTINGS.llm_model

@@ -4,6 +4,7 @@ from typing import Any, cast
 
 from config import DB_DEFAULT_PAGE_SIZE, INTENT_ANALYTICS, TOP_K_TABLES
 from models import DatabaseQueryPage, QueryAnalysis, QueryPayload, StandardResponse
+from prompts import build_analytics_query_context, build_execution_correction_prompt
 from protocols import (
     ContextEnrichmentProvider,
     DatabasePageExecutionResult,
@@ -149,15 +150,14 @@ class QueryService:
 
         temporal_context = self.context_enricher.get_temporal_context()
         domain_hints = self.context_enricher.fetch_domain_guidance_hints(normalized_query)
-        enriched_prompt = (
-            f"{temporal_context}\n{domain_hints}\nNormalized User Question: {normalized_query}"
+        enriched_prompt = build_analytics_query_context(
+            temporal_context=temporal_context,
+            domain_hints=domain_hints,
+            normalized_query=normalized_query,
+            structured_analysis=analysis.model_dump_json() if analysis is not None else None,
         )
         if analysis is None:
             return enriched_prompt, enriched_prompt
-
-        enriched_prompt = (
-            f"{enriched_prompt}\nStructured Query Analysis:\n{analysis.model_dump_json()}"
-        )
         return enriched_prompt, analysis.build_retrieval_query()
 
     def _generate_sql_with_policy(
@@ -233,14 +233,9 @@ class QueryService:
     @staticmethod
     def _build_corrective_prompt(enriched_prompt: str, compiled_sql: str) -> str:
         """Build the characterized one-pass database correction prompt."""
-        return (
-            f"{enriched_prompt}\n"
-            "Previous SQL failed during PostgreSQL compilation/execution. "
-            "The query violated execution constraints or failed database validation. "
-            "Failed SQL:\n"
-            f"{compiled_sql}\n"
-            "Regenerate a corrected SQL query that fixes the error and remains "
-            "within the provided schemas."
+        return build_execution_correction_prompt(
+            enriched_prompt=enriched_prompt,
+            compiled_sql=compiled_sql,
         )
 
     def _clarification_response(
