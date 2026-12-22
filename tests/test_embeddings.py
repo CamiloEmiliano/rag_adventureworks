@@ -5,28 +5,24 @@ import embeddings
 
 
 class EmbeddingGenerationTests(unittest.TestCase):
-    @patch("embeddings.ollama.embeddings")
-    def test_get_embedding_uses_configured_model_and_prompt(self, ollama_embeddings) -> None:
-        ollama_embeddings.return_value = {"embedding": [0.1, 0.2, 0.3]}
+    @patch("embeddings.ollama_embeddings.embed_query")
+    def test_get_embedding_uses_shared_langchain_adapter(self, embed_query) -> None:
+        embed_query.return_value = [0.1, 0.2, 0.3]
 
         result = embeddings.get_embedding("employee records")
 
         self.assertEqual(result, [0.1, 0.2, 0.3])
-        ollama_embeddings.assert_called_once_with(
-            model=embeddings.EMBEDDING_MODEL,
-            prompt="employee records",
-        )
+        embed_query.assert_called_once_with("employee records")
 
-    @patch("embeddings.ollama.embeddings")
-    def test_get_embedding_wraps_ollama_failures(self, ollama_embeddings) -> None:
-        source_error = RuntimeError("ollama is offline")
-        ollama_embeddings.side_effect = source_error
+    @patch("embeddings.ollama_embeddings.embed_query")
+    def test_get_embedding_preserves_adapter_failure(self, embed_query) -> None:
+        source_error = RuntimeError("Ollama Embedding Error: provider unavailable")
+        embed_query.side_effect = source_error
 
         with self.assertRaisesRegex(RuntimeError, "Ollama Embedding Error") as error:
             embeddings.get_embedding("employee records")
 
-        self.assertIs(error.exception.__cause__, source_error)
-        self.assertIn(embeddings.EMBEDDING_MODEL, str(error.exception))
+        self.assertIs(error.exception, source_error)
 
 
 class SimilarityTests(unittest.TestCase):

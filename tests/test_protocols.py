@@ -2,10 +2,12 @@ import unittest
 from unittest.mock import patch
 
 import ollama
+from langchain_core.embeddings import Embeddings
 
 import database
 import embeddings
 import generator
+from adapters.ollama_embeddings import ollama_embeddings
 from adapters.ollama_model import ollama_chat_model
 from adapters.query_interpretation import ollama_query_analyzer
 from enrichment import ContextEnrichmentEngine
@@ -58,6 +60,7 @@ class ProtocolRuntimeContractTests(unittest.TestCase):
     def test_ollama_adapters_satisfy_model_client_protocols(self) -> None:
         self.assertIsInstance(ollama_chat_model, ChatModelClient)
         self.assertIsInstance(ollama_query_analyzer, QueryAnalysisProvider)
+        self.assertIsInstance(ollama_embeddings, Embeddings)
         self.assertIsInstance(ollama, EmbeddingModelClient)
 
     def test_minimal_model_clients_satisfy_protocols(self) -> None:
@@ -84,8 +87,15 @@ class ProtocolRuntimeContractTests(unittest.TestCase):
         self.assertIsInstance(similarity_provider, SimilarityProvider)
         self.assertEqual(similarity_provider([1.0, 0.0], [1.0, 0.0]), 1.0)
 
-    @patch("retriever.get_embedding", return_value=[1.0, 0.0])
-    def test_current_schema_retriever_satisfies_protocol(self, _) -> None:
+    @patch(
+        "retriever.ollama_embeddings.embed_documents",
+        return_value=[[1.0, 0.0], [1.0, 0.0]],
+    )
+    @patch(
+        "retriever.ollama_embeddings.embed_query",
+        return_value=[1.0, 0.0],
+    )
+    def test_current_schema_retriever_satisfies_protocol(self, _, __) -> None:
         retriever = SchemaRetriever(
             {
                 "sales.customer": {

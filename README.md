@@ -8,6 +8,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
+- LangChain multi-granularity retrieval across tables, views, column groups, relationships, metrics, approved functions, and validated few-shot examples.
 - Typed query interpretation for entities, metrics, dimensions, filters, dates, grouping, ordering, explicit references, and unresolved ambiguity.
 - A local `ChatOllama` adapter behind the synchronous model protocol for interpretation, generation, conversational rewrite, and general chat.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
@@ -226,9 +227,9 @@ To add new business meaning, create the next semantic version, update the loader
 
 `src/protocols.py` defines the structural boundaries for chat and embedding model clients, embedding functions, schema harvesting and retrieval, SQL generation, the three SQL-validation stages, and legacy or paged read-only database execution. The protocols mirror the current function and object shapes, so they provide replaceable contracts without adding wrapper layers or changing runtime behavior.
 
-The synchronous `OllamaChatModelAdapter` maps application chat dictionaries to LangChain messages, invokes local `ChatOllama`, and returns the existing nested Ollama response shape. Generation, conversational rewrite, and general chat use this adapter without changing retry budgets, async offloading, or operation deadlines. `OllamaQueryAnalysisAdapter` requests a validated Pydantic `QueryAnalysis` through the same local backend and merges it with deterministic semantic-catalog extraction. Exact user intent is preserved, schema retrieval receives the structured facets, ambiguous requests clarify before retrieval or generation, and provider failure degrades to the semantic-only plan. The existing Ollama client remains responsible for embeddings and model-list health checks. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
+The synchronous `OllamaChatModelAdapter` maps application chat dictionaries to LangChain messages, invokes local `ChatOllama`, and returns the existing nested Ollama response shape. Generation, conversational rewrite, and general chat use this adapter without changing retry budgets, async offloading, or operation deadlines. `OllamaQueryAnalysisAdapter` requests a validated Pydantic `QueryAnalysis` through the same local backend and merges it with deterministic semantic-catalog extraction. Exact user intent is preserved, schema retrieval receives the structured facets, ambiguous requests clarify before retrieval or generation, and provider failure degrades to the semantic-only plan. `OllamaEmbeddingsAdapter` implements LangChain's `Embeddings` interface for local query and batch vectors while preserving the existing callable facade and failure shape. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
 
-`src/query_service.py` owns analytics orchestration: conversational rewriting, business-term enrichment, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`.
+`src/query_service.py` owns analytics orchestration: conversational rewriting, structured interpretation, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`. `SchemaRetriever` stores LangChain `Document` records in an in-memory vector store at relation, column-group, relationship, metric, approved-function, view, and validated-example granularity. Every document retains its source catalog and relation provenance; the public table retrieval method filters to table/view documents and keeps deterministic table ordering, while `retrieve_documents()` and `as_langchain_retriever()` expose independent granularities.
 
 `src/retry_policy.py` centralizes the Phase 16 attempt budgets and failure classes. Input rejection and ambiguity never trigger SQL generation; insufficient retrieval abstains; schema/model generation receives one broader-retrieval retry after the initial attempt; generated SQL receives up to three in-call schema-repair attempts; database execution receives one correction pass. Exhausted states return sanitized terminal responses, while unexpected adapter faults still propagate to the gateway's 500 boundary.
 
@@ -242,7 +243,7 @@ GATEWAY_PORT=8001 python3 src/api_gateway.py
 
 ### Curated Few-Shot Examples
 
-The versioned SQL corpus lives in `src/few_shot/adventureworks_v1.json`. Each example declares its capability categories, required relations, relationships, join paths, expected output columns, and standalone question when it represents a conversational follow-up. The examples are validated knowledge only; Phase 28 later controls their retrieval and prompt injection.
+The versioned SQL corpus lives in `src/few_shot/adventureworks_v1.json`. Each example declares its capability categories, required relations, relationships, join paths, expected output columns, and standalone question when it represents a conversational follow-up. Examples are validated knowledge and indexed as provenance-bearing retrieval documents, but selection and prompt injection remain controlled by the later few-shot retrieval phase.
 
 Reserved evaluation questions live in the separate `evaluation_holdout_v1.json` manifest. Catalog validation rejects duplicate, undeclared, or holdout-colliding questions. With PostgreSQL running, validate schema references, semantic join paths, read-only SQL, and PostgreSQL explainability in one command:
 
@@ -324,6 +325,7 @@ txt2sql_adventureworks/
 ├── src/
 │   ├── adapters/
 │   │   ├── __init__.py
+│   │   ├── ollama_embeddings.py
 │   │   ├── ollama_model.py
 │   │   └── query_interpretation.py
 │   ├── api_gateway.py
@@ -363,6 +365,7 @@ txt2sql_adventureworks/
     ├── test_enrichment_normalization.py
     ├── test_generator_schema_validation.py
     ├── test_guardrails.py
+    ├── test_ollama_embeddings_adapter.py
     ├── test_ollama_model_adapter.py
     ├── test_query_analysis.py
     ├── test_router_classification.py

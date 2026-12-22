@@ -253,8 +253,12 @@ class SemanticCatalogContractTests(unittest.TestCase):
         self.assertIn("METRIC customer_count", guidance)
         self.assertIn("AMBIGUOUS TERM date", guidance)
 
-    @patch("retriever.get_embedding", side_effect=[[1.0], [0.0]])
-    def test_retriever_projects_searchable_semantic_descriptions(self, get_embedding) -> None:
+    @patch("retriever.ollama_embeddings.embed_documents")
+    def test_retriever_projects_searchable_semantic_descriptions(
+        self,
+        embed_documents,
+    ) -> None:
+        embed_documents.side_effect = lambda texts: [[1.0] for _ in texts]
         semantic = SemanticCatalog.model_validate(self.document)
 
         retriever = SchemaRetriever(self.physical, semantic)
@@ -268,12 +272,15 @@ class SemanticCatalogContractTests(unittest.TestCase):
             retriever.routine_catalog["sales.customer_summary()"]["description"],
             "Returns an approved customer summary. Common names: customer summary.",
         )
-        self.assertEqual(get_embedding.call_count, 2)
+        embed_documents.assert_called_once()
+        self.assertEqual(len(embed_documents.call_args.args[0]), 7)
 
-    @patch("retriever.get_embedding", return_value=[1.0])
+    @patch("retriever.ollama_embeddings.embed_documents")
     def test_view_metadata_validates_and_contributes_searchable_description(
-        self, get_embedding
+        self,
+        embed_documents,
     ) -> None:
+        embed_documents.side_effect = lambda texts: [[1.0] for _ in texts]
         physical = SchemaCatalog(
             relations={
                 "analytics.customer_summary": RelationMetadata(
@@ -323,7 +330,8 @@ class SemanticCatalogContractTests(unittest.TestCase):
             "One approved row per summarized customer.",
             retriever.catalog["analytics.customer_summary"]["description"],
         )
-        get_embedding.assert_called_once()
+        embed_documents.assert_called_once()
+        self.assertEqual(len(embed_documents.call_args.args[0]), 2)
 
     def test_default_catalog_is_versioned_and_complete_for_demo_objects(self) -> None:
         semantic = get_default_semantic_catalog()

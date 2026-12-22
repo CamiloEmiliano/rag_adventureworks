@@ -2,28 +2,16 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
-import ollama
 
-from config import EMBEDDING_MODEL
+from adapters.ollama_embeddings import ollama_embeddings
 
 if TYPE_CHECKING:
     from protocols import EmbeddingProvider, SimilarityProvider
 
 
 def get_embedding(text: str) -> list[float]:
-    """
-    Fetches a 768-dimension vector embedding for the given text
-    from your local Ollama engine.
-    """
-    try:
-        response = ollama.embeddings(model=EMBEDDING_MODEL, prompt=text)
-        return response["embedding"]
-    except Exception as e:
-        raise RuntimeError(
-            f"Ollama Embedding Error: Failed to generate vector. "
-            f"Ensure Ollama is running and '{EMBEDDING_MODEL}' is pulled.\n"
-            f"Details: {e}"
-        ) from e
+    """Return one local embedding through the shared LangChain adapter."""
+    return ollama_embeddings.embed_query(text)
 
 
 def calculate_similarity(
