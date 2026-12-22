@@ -3,12 +3,13 @@
 from typing import Any, cast
 
 from config import DB_DEFAULT_PAGE_SIZE, INTENT_ANALYTICS, TOP_K_TABLES
-from models import DatabaseQueryPage, QueryPayload, StandardResponse
+from models import DatabaseQueryPage, QueryAnalysis, QueryPayload, StandardResponse
 from protocols import (
     ContextEnrichmentProvider,
     DatabasePageExecutionResult,
     DatabaseRow,
     PagedDatabaseExecutionProvider,
+    QueryAnalysisProvider,
     SchemaRecord,
     SchemaRetrievalProvider,
     SqlGenerationProvider,
@@ -33,6 +34,7 @@ class QueryService:
         sql_generator: SqlGenerationProvider,
         database_executor: PagedDatabaseExecutionProvider,
         context_enricher: ContextEnrichmentProvider,
+        query_analyzer: QueryAnalysisProvider | None = None,
         base_top_k: int = TOP_K_TABLES,
         analytics_route: str = INTENT_ANALYTICS,
         result_limit: int = DB_DEFAULT_PAGE_SIZE,
@@ -42,6 +44,7 @@ class QueryService:
         self.sql_generator = sql_generator
         self.database_executor = database_executor
         self.context_enricher = context_enricher
+        self.query_analyzer = query_analyzer
         self.base_top_k = base_top_k
         self.analytics_route = analytics_route
         self.result_limit = result_limit
@@ -50,7 +53,7 @@ class QueryService:
     def process_analytics(self, request: QueryPayload, query_id: str) -> StandardResponse:
         """Process one analytics request under explicit retry and terminal-state policy."""
         try:
-            enriched_prompt = self._build_enriched_prompt(request)
+            enriched_prompt, retrieval_query = self._build_query_context(request)
         except QueryAmbiguityError as error:
             decision = self.retry_policy.decide(
                 QueryFailureKind.AMBIGUITY,
@@ -66,11 +69,12 @@ class QueryService:
 
         initial_top_k = self.retry_policy.initial_top_k(self.base_top_k)
         matched_schemas = schema_retriever.retrieve_top_tables(
-            enriched_prompt,
+            retrieval_query,
             top_k=initial_top_k,
         )
         compiled_sql, failure_kind = self._generate_sql_with_policy(
             enriched_prompt,
+            retrieval_query,
             initial_top_k,
             matched_schemas,
             schema_retriever,
@@ -126,20 +130,40 @@ class QueryService:
         )
         return self._execution_failure_response(request, query_id, corrected_sql)
 
-    def _build_enriched_prompt(self, request: QueryPayload) -> str:
-        """Resolve one request into deterministic schema and domain context."""
+    def _build_query_context(self, request: QueryPayload) -> tuple[str, str]:
+        """Resolve one request into generation context and one retrieval query."""
         rewritten_query = self.context_enricher.rewrite_conversational_query(
             current_prompt=request.prompt,
             chat_history=request.history or [],
         )
-        target_query = self.context_enricher.normalize_business_terms(rewritten_query)
+        normalized_query = self.context_enricher.normalize_business_terms(rewritten_query)
+
+        analysis: QueryAnalysis | None = None
+        if self.query_analyzer is not None:
+            analysis = self.query_analyzer.analyze(
+                original_query=request.prompt,
+                normalized_query=normalized_query,
+            )
+            if analysis.requires_clarification:
+                raise QueryAmbiguityError(" ".join(analysis.unresolved_ambiguities))
+
         temporal_context = self.context_enricher.get_temporal_context()
-        domain_hints = self.context_enricher.fetch_domain_guidance_hints(target_query)
-        return f"{temporal_context}\n{domain_hints}\nNormalized User Question: {target_query}"
+        domain_hints = self.context_enricher.fetch_domain_guidance_hints(normalized_query)
+        enriched_prompt = (
+            f"{temporal_context}\n{domain_hints}\nNormalized User Question: {normalized_query}"
+        )
+        if analysis is None:
+            return enriched_prompt, enriched_prompt
+
+        enriched_prompt = (
+            f"{enriched_prompt}\nStructured Query Analysis:\n{analysis.model_dump_json()}"
+        )
+        return enriched_prompt, analysis.build_retrieval_query()
 
     def _generate_sql_with_policy(
         self,
         enriched_prompt: str,
+        retrieval_query: str,
         initial_top_k: int,
         initial_schemas: list[SchemaRecord],
         schema_retriever: SchemaRetrievalProvider,
@@ -175,7 +199,7 @@ class QueryService:
                 if decision.action is not RetryAction.RETRY_WITH_BROADER_RETRIEVAL:
                     return None, failure_kind
                 schema_candidates = schema_retriever.retrieve_top_tables(
-                    enriched_prompt,
+                    retrieval_query,
                     top_k=self.retry_policy.expanded_top_k(initial_top_k),
                 )
         return None, QueryFailureKind.TERMINAL_EXHAUSTION

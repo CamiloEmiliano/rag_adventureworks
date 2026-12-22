@@ -8,7 +8,8 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 
 - Natural language to SQL translation using a local Ollama code model.
 - Retrieval-augmented schema selection with embedding similarity.
-- A local `ChatOllama` adapter behind the synchronous model protocol for generation, conversational rewrite, and general chat.
+- Typed query interpretation for entities, metrics, dimensions, filters, dates, grouping, ordering, explicit references, and unresolved ambiguity.
+- A local `ChatOllama` adapter behind the synchronous model protocol for interpretation, generation, conversational rewrite, and general chat.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
 - Bounded async offloading for startup, Ollama, retrieval, enrichment, and database work with request deadlines and concurrency limits.
 - Dependency-safe liveness/readiness endpoints for process, database, Ollama models, schema catalog, and runtime state.
@@ -225,7 +226,7 @@ To add new business meaning, create the next semantic version, update the loader
 
 `src/protocols.py` defines the structural boundaries for chat and embedding model clients, embedding functions, schema harvesting and retrieval, SQL generation, the three SQL-validation stages, and legacy or paged read-only database execution. The protocols mirror the current function and object shapes, so they provide replaceable contracts without adding wrapper layers or changing runtime behavior.
 
-The synchronous `OllamaChatModelAdapter` maps application chat dictionaries to LangChain messages, invokes local `ChatOllama`, and returns the existing nested Ollama response shape. Generation, conversational rewrite, and general chat use this adapter without changing retry budgets, async offloading, or operation deadlines. The existing Ollama client remains responsible for embeddings and model-list health checks. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
+The synchronous `OllamaChatModelAdapter` maps application chat dictionaries to LangChain messages, invokes local `ChatOllama`, and returns the existing nested Ollama response shape. Generation, conversational rewrite, and general chat use this adapter without changing retry budgets, async offloading, or operation deadlines. `OllamaQueryAnalysisAdapter` requests a validated Pydantic `QueryAnalysis` through the same local backend and merges it with deterministic semantic-catalog extraction. Exact user intent is preserved, schema retrieval receives the structured facets, ambiguous requests clarify before retrieval or generation, and provider failure degrades to the semantic-only plan. The existing Ollama client remains responsible for embeddings and model-list health checks. Future orchestration refactors can inject alternate implementations by satisfying these contracts.
 
 `src/query_service.py` owns analytics orchestration: conversational rewriting, business-term enrichment, schema retrieval, bounded generation retry, read-only execution, automatic correction, and response assembly. The FastAPI handler handles authentication, request guardrails, route selection, and HTTP error mapping, then injects the current adapters into `QueryService`.
 
@@ -323,7 +324,8 @@ txt2sql_adventureworks/
 ├── src/
 │   ├── adapters/
 │   │   ├── __init__.py
-│   │   └── ollama_model.py
+│   │   ├── ollama_model.py
+│   │   └── query_interpretation.py
 │   ├── api_gateway.py
 │   ├── async_runtime.py
 │   ├── config.py
@@ -362,6 +364,7 @@ txt2sql_adventureworks/
     ├── test_generator_schema_validation.py
     ├── test_guardrails.py
     ├── test_ollama_model_adapter.py
+    ├── test_query_analysis.py
     ├── test_router_classification.py
     ├── test_router_import.py
     ├── test_sql_policy.py

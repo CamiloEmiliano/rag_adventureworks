@@ -7,6 +7,7 @@ import database
 import embeddings
 import generator
 from adapters.ollama_model import ollama_chat_model
+from adapters.query_interpretation import ollama_query_analyzer
 from enrichment import ContextEnrichmentEngine
 from models import SchemaCatalog
 from protocols import (
@@ -16,6 +17,7 @@ from protocols import (
     EmbeddingModelClient,
     EmbeddingProvider,
     PagedDatabaseExecutionProvider,
+    QueryAnalysisProvider,
     ReadOnlySqlValidator,
     SchemaCatalogProvider,
     SchemaRecord,
@@ -55,6 +57,7 @@ class FakeSchemaRetriever:
 class ProtocolRuntimeContractTests(unittest.TestCase):
     def test_ollama_adapters_satisfy_model_client_protocols(self) -> None:
         self.assertIsInstance(ollama_chat_model, ChatModelClient)
+        self.assertIsInstance(ollama_query_analyzer, QueryAnalysisProvider)
         self.assertIsInstance(ollama, EmbeddingModelClient)
 
     def test_minimal_model_clients_satisfy_protocols(self) -> None:

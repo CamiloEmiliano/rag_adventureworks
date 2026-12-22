@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 import api_gateway
 from async_runtime import AsyncOperationTimeoutError
-from models import DependencyHealth
+from models import DependencyHealth, QueryAnalysis
 from retry_policy import QueryAmbiguityError
 
 
@@ -282,8 +282,18 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.retriever.catalog = {"sales.salesorderheader": self.schema}
         self.retriever.retrieve_top_tables.return_value = [self.schema]
         api_gateway.retriever_instance = self.retriever
+        self.analyzer_patcher = patch.object(
+            api_gateway.ollama_query_analyzer,
+            "analyze",
+            side_effect=lambda *, original_query, normalized_query: QueryAnalysis(
+                original_query=original_query,
+                normalized_query=normalized_query,
+            ),
+        )
+        self.analyzer_patcher.start()
 
     def tearDown(self) -> None:
+        self.analyzer_patcher.stop()
         api_gateway.retriever_instance = self.previous_retriever
 
     def post_query(
@@ -391,6 +401,34 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         generate_sql.assert_not_called()
 
     @patch("api_gateway.generate_postgres_sql")
+    @patch.object(api_gateway.ollama_query_analyzer, "analyze")
+    @patch.object(
+        api_gateway.QueryRouterEngine,
+        "classify_intent",
+        return_value=api_gateway.INTENT_ANALYTICS,
+    )
+    def test_analytics_route_clarifies_structured_ambiguity(
+        self,
+        _,
+        analyze_query,
+        generate_sql,
+    ) -> None:
+        analyze_query.return_value = QueryAnalysis(
+            original_query="Show quantity by product",
+            normalized_query="Show quantity by product",
+            unresolved_ambiguities=(
+                "Specify whether quantity means units sold or inventory on hand.",
+            ),
+        )
+
+        response = self.post_query("Show quantity by product")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "Clarification required.")
+        self.retriever.retrieve_top_tables.assert_not_called()
+        generate_sql.assert_not_called()
+
+    @patch("api_gateway.generate_postgres_sql")
     @patch.object(
         api_gateway.QueryRouterEngine,
         "classify_intent",
@@ -449,6 +487,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertIs(service_kwargs["schema_retriever"], self.retriever)
         self.assertIs(service_kwargs["sql_generator"], api_gateway.generate_postgres_sql)
         self.assertIs(service_kwargs["database_executor"], api_gateway.execute_query_page)
+        self.assertIs(service_kwargs["query_analyzer"], api_gateway.ollama_query_analyzer)
         self.assertIsInstance(
             service_kwargs["context_enricher"],
             api_gateway.ContextEnrichmentEngine,
@@ -559,7 +598,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         ]
         execute_query.return_value = (["result"], [(1,)])
 
-        response = self.post_query("Compare sales by territory")
+        response = self.post_query("Compare revenue by territory")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["payload"]["generated_sql"], "SELECT 1")
@@ -584,7 +623,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
     ) -> None:
         generate_sql.side_effect = RuntimeError("invalid schema references")
 
-        response = self.post_query("Compare sales by territory")
+        response = self.post_query("Compare revenue by territory")
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()["payload"]

@@ -3,7 +3,7 @@
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Protocol, runtime_checkable
 
-from models import DatabaseQueryPage, SchemaCatalog
+from models import DatabaseQueryPage, QueryAnalysis, SchemaCatalog
 
 type ChatMessage = dict[str, str]
 type SchemaRecord = dict[str, Any]
@@ -79,6 +79,20 @@ class ContextEnrichmentProvider(Protocol):
 
     def fetch_domain_guidance_hints(self, query_text: str) -> str:
         """Return deterministic domain and relationship guidance."""
+        ...
+
+
+@runtime_checkable
+class QueryAnalysisProvider(Protocol):
+    """Interpret one normalized analytics request into a typed semantic plan."""
+
+    def analyze(
+        self,
+        *,
+        original_query: str,
+        normalized_query: str,
+    ) -> QueryAnalysis:
+        """Return a validated plan while preserving exact caller intent."""
         ...
 
 
@@ -193,6 +207,7 @@ __all__ = [
     "EmbeddingModelResponse",
     "EmbeddingProvider",
     "ReadOnlySqlValidator",
+    "QueryAnalysisProvider",
     "SchemaCatalogProvider",
     "SchemaRecord",
     "SchemaRetrievalProvider",

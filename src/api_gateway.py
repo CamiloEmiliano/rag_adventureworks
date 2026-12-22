@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException, Response, status
 
 from adapters.ollama_model import ollama_chat_model
+from adapters.query_interpretation import ollama_query_analyzer
 from async_runtime import AsyncOperationTimeoutError, AsyncRuntime
 from config import (
     API_AUTH_ENABLED,
@@ -252,6 +253,7 @@ async def handle_query_ingress(
             sql_generator=generate_postgres_sql,
             database_executor=execute_query_page,
             context_enricher=ContextEnrichmentEngine(),
+            query_analyzer=ollama_query_analyzer,
             base_top_k=TOP_K_TABLES,
             analytics_route=INTENT_ANALYTICS,
         )

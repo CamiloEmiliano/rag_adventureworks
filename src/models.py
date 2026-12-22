@@ -42,6 +42,68 @@ class QueryPayload(BaseModel):
         return value[-API_MAX_HISTORY_TURNS:]
 
 
+class QueryAnalysis(BaseModel):
+    """Stable structured interpretation of one normalized analytics request."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    original_query: str = Field(min_length=1)
+    normalized_query: str = Field(min_length=1)
+    requested_entities: tuple[str, ...] = ()
+    requested_metrics: tuple[str, ...] = ()
+    dimensions: tuple[str, ...] = ()
+    filters: tuple[str, ...] = ()
+    date_windows: tuple[str, ...] = ()
+    grouping: tuple[str, ...] = ()
+    ordering: tuple[str, ...] = ()
+    explicit_tables: tuple[str, ...] = ()
+    explicit_columns: tuple[str, ...] = ()
+    unresolved_ambiguities: tuple[str, ...] = ()
+
+    @field_validator(
+        "requested_entities",
+        "requested_metrics",
+        "dimensions",
+        "filters",
+        "date_windows",
+        "grouping",
+        "ordering",
+        "explicit_tables",
+        "explicit_columns",
+        "unresolved_ambiguities",
+        mode="before",
+    )
+    @classmethod
+    def normalize_fragments(cls, value: Any) -> tuple[str, ...]:
+        """Trim, remove empty fragments, and preserve stable first-seen order."""
+        if value is None:
+            return ()
+        fragments = value if isinstance(value, (list, tuple)) else (value,)
+        return tuple(dict.fromkeys(str(item).strip() for item in fragments if str(item).strip()))
+
+    @property
+    def requires_clarification(self) -> bool:
+        """Return whether interpretation found unresolved business meaning."""
+        return bool(self.unresolved_ambiguities)
+
+    def build_retrieval_query(self) -> str:
+        """Build one deterministic schema-retrieval query from structured facets."""
+        facets = (
+            ("Entities", self.requested_entities),
+            ("Metrics", self.requested_metrics),
+            ("Dimensions", self.dimensions),
+            ("Filters", self.filters),
+            ("Date windows", self.date_windows),
+            ("Grouping", self.grouping),
+            ("Ordering", tuple(item for item in self.ordering if item.lower() != "unspecified")),
+            ("Tables", self.explicit_tables),
+            ("Columns", self.explicit_columns),
+        )
+        lines = [self.normalized_query]
+        lines.extend(f"{label}: {', '.join(values)}" for label, values in facets if values)
+        return "\n".join(lines)
+
+
 class StandardResponse(BaseModel):
     """Public API response contract."""
 
