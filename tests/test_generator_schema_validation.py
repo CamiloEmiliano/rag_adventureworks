@@ -226,7 +226,10 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
 
         generator.validate_sql_semantics(self.edge_prompt, sql)
 
-    @patch("generator.ollama.chat", side_effect=RuntimeError("ollama is offline"))
+    @patch(
+        "generator.ollama_chat_model.chat",
+        side_effect=RuntimeError("ollama is offline"),
+    )
     def test_generate_postgres_sql_classifies_model_failure(self, ollama_chat):
         with self.assertRaises(ModelGenerationError) as error:
             generator.generate_postgres_sql("List recent orders", self.retrieved_tables)
@@ -236,7 +239,7 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
         ollama_chat.assert_called_once()
 
     @patch(
-        "generator.ollama.chat",
+        "generator.ollama_chat_model.chat",
         return_value={"message": {"content": "SELECT sod.missing FROM sales.salesorderdetail sod"}},
     )
     def test_generate_postgres_sql_classifies_schema_validation_exhaustion(self, ollama_chat):
@@ -252,7 +255,7 @@ class GeneratorSchemaValidationTests(unittest.TestCase):
         QueryRetryPolicy(schema_repair_attempt_limit=2),
     )
     @patch(
-        "generator.ollama.chat",
+        "generator.ollama_chat_model.chat",
         return_value={"message": {"content": "SELECT sod.missing FROM sales.salesorderdetail sod"}},
     )
     def test_generate_postgres_sql_uses_shared_schema_repair_budget(self, ollama_chat):

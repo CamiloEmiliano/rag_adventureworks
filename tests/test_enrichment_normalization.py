@@ -1,9 +1,27 @@
 import unittest
+from unittest.mock import patch
 
 from enrichment import ContextEnrichmentEngine
 
 
 class EnrichmentNormalizationTests(unittest.TestCase):
+    @patch("enrichment.ollama_chat_model.chat")
+    def test_rewrites_follow_up_through_chat_model_adapter(self, chat_model):
+        chat_model.return_value = {"message": {"content": "  Show sales by territory.  "}}
+
+        rewritten = ContextEnrichmentEngine.rewrite_conversational_query(
+            "Show it by territory",
+            [{"role": "user", "content": "Show revenue"}],
+        )
+
+        self.assertEqual(rewritten, "Show sales by territory.")
+        chat_model.assert_called_once()
+        call_kwargs = chat_model.call_args.kwargs
+        self.assertEqual(call_kwargs["model"], "qwen2.5-coder:7b")
+        self.assertEqual(call_kwargs["options"], {"temperature": 0.0})
+        self.assertEqual(call_kwargs["messages"][0]["role"], "user")
+        self.assertIn("Show it by territory", call_kwargs["messages"][0]["content"])
+
     def test_normalizes_common_sales_synonyms(self):
         query = "Top products by line amount and qty with YoY growth"
         normalized = ContextEnrichmentEngine.normalize_business_terms(query)

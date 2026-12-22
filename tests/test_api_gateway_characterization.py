@@ -158,7 +158,7 @@ class GatewayHealthTests(unittest.TestCase):
 
     @patch("api_gateway.generate_postgres_sql")
     @patch("api_gateway.execute_query_page")
-    @patch("ollama.chat")
+    @patch("api_gateway.ollama_chat_model.chat")
     @patch("api_gateway.get_async_runtime")
     def test_readiness_reports_healthy_dependencies_without_generation_or_analytics(
         self,
@@ -328,7 +328,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.retriever.retrieve_top_tables.assert_not_called()
 
     @patch("api_gateway.get_async_runtime")
-    @patch("ollama.chat")
+    @patch("api_gateway.ollama_chat_model.chat")
     @patch.object(
         api_gateway.QueryRouterEngine,
         "classify_intent",
@@ -482,7 +482,7 @@ class GatewayRequestCharacterizationTests(unittest.TestCase):
         self.assertEqual(response.json(), {"detail": "Request timed out."})
 
     @patch("api_gateway.get_async_runtime")
-    @patch("ollama.chat")
+    @patch("api_gateway.ollama_chat_model.chat")
     @patch.object(
         api_gateway.QueryRouterEngine,
         "classify_intent",

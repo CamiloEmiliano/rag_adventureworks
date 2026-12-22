@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException, Response, status
 
+from adapters.ollama_model import ollama_chat_model
 from async_runtime import AsyncOperationTimeoutError, AsyncRuntime
 from config import (
     API_AUTH_ENABLED,
@@ -229,10 +230,8 @@ async def handle_query_ingress(
 
         # --- PHASE 3: GENERAL CHAT PATHWAY ---
         if selected_route == INTENT_GENERAL:
-            import ollama
-
             response = await get_async_runtime().run_blocking(
-                ollama.chat,
+                ollama_chat_model.chat,
                 model=LLM_MODEL,
                 messages=[{"role": "user", "content": request.prompt}],
                 timeout_seconds=RUNTIME_MODEL_TIMEOUT_SECONDS,

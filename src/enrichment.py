@@ -1,7 +1,6 @@
 import datetime
 
-import ollama
-
+from adapters.ollama_model import ollama_chat_model
 from config import LLM_MODEL
 from semantic_layer import SemanticCatalog, get_default_semantic_catalog
 
@@ -57,7 +56,7 @@ Conversation History:
 {history_log}
 Follow-up Question: {current_prompt}
 """
-        response = ollama.chat(
+        response = ollama_chat_model.chat(
             model=LLM_MODEL,
             messages=[{"role": "user", "content": rewrite_instruction}],
             options={"temperature": 0.0},  # Maintain structural consistency

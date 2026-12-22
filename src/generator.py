@@ -1,8 +1,7 @@
 import re
 from typing import TYPE_CHECKING
 
-import ollama
-
+from adapters.ollama_model import ollama_chat_model
 from config import LLM_MODEL
 from protocols import SchemaRecord
 from retry_policy import (
@@ -513,7 +512,7 @@ Strict Execution Rules:
         max_attempts = DEFAULT_QUERY_RETRY_POLICY.schema_repair_attempt_limit
         last_cleaned_sql = ""
         for attempt in range(max_attempts):
-            response = ollama.chat(
+            response = ollama_chat_model.chat(
                 model=LLM_MODEL,
                 messages=messages,
                 options={
