@@ -1,6 +1,6 @@
 PYTHON ?= .venv/bin/python
 
-.PHONY: install-dev lock test coverage lint format-check typecheck build audit quality validate-database-role validate-few-shot
+.PHONY: install-dev lock test coverage lint format-check typecheck build audit quality validate-database-role validate-evaluation validate-few-shot evaluate
 
 install-dev:
 	$(PYTHON) -m pip install --require-hashes -r requirements-dev.lock.txt
@@ -49,6 +49,12 @@ audit:
 
 validate-database-role:
 	RUN_DATABASE_ROLE_TESTS=1 $(PYTHON) -m pytest -q tests/test_database_role_integration.py
+
+validate-evaluation:
+	$(PYTHON) -m evaluation --validate-only
+
+evaluate:
+	$(PYTHON) -m evaluation --output eval/baseline_report.json
 
 validate-few-shot:
 	$(PYTHON) -m few_shot

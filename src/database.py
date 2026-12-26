@@ -761,10 +761,11 @@ def execute_query_page(
         total_records = int(count_row[0])
 
         cursor.execute(
-            sql.SQL("SELECT * FROM ({}) AS bounded_query OFFSET %s LIMIT %s").format(
-                sql.SQL(validated_query)
-            ),
-            (page_offset, page_limit),
+            sql.SQL("SELECT * FROM ({}) AS bounded_query OFFSET {} LIMIT {}").format(
+                sql.SQL(validated_query),
+                sql.Literal(page_offset),
+                sql.Literal(page_limit),
+            )
         )
         columns = [desc[0] for desc in cursor.description] if cursor.description else []
         rows = cursor.fetchmany(page_limit) if cursor.description else []

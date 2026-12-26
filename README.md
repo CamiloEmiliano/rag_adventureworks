@@ -11,6 +11,7 @@ The project combines a FastAPI orchestration gateway, a Streamlit chat UI, an Ol
 - Versioned LangChain prompts with bounded, join-aware schema/example packing and explicit omission reporting.
 - LangChain multi-granularity retrieval across tables, views, column groups, relationships, metrics, approved functions, and validated few-shot examples.
 - Typed query interpretation for entities, metrics, dimensions, filters, dates, grouping, ordering, explicit references, and unresolved ambiguity.
+- A separate 33-case Text-to-SQL evaluation corpus with machine-readable aggregate and per-case benchmark reports.
 - A local `ChatOllama` adapter behind the synchronous model protocol for interpretation, generation, conversational rewrite, and general chat.
 - Explicit structural protocols for model, embedding, schema, SQL-validation, and database adapters.
 - Bounded async offloading for startup, Ollama, retrieval, enrichment, and database work with request deadlines and concurrency limits.
@@ -249,6 +250,8 @@ GATEWAY_PORT=8001 python3 src/api_gateway.py
 
 The versioned SQL corpus lives in `src/few_shot/adventureworks_v1.json`. Each example declares its capability categories, required relations, relationships, join paths, expected output columns, and standalone question when it represents a conversational follow-up. Examples are validated knowledge and indexed as provenance-bearing retrieval documents, but selection and prompt injection remain controlled by the later few-shot retrieval phase.
 
+The separate evaluation package lives in `src/evaluation/`. Its 33-case corpus includes all reserved holdout questions, representative retrieval/join/aggregation/conversational cases, explicit expected clarifications, and unsupported abstention cases. The runner records retrieval and bridge recall, join correctness, schema hallucination, SQL validity, execution and correction behavior, outcome and result correctness, and p50/p95 latency. See [eval/README.md](eval/README.md) for the static validation and live baseline commands.
+
 Reserved evaluation questions live in the separate `evaluation_holdout_v1.json` manifest. Catalog validation rejects duplicate, undeclared, or holdout-colliding questions. With PostgreSQL running, validate schema references, semantic join paths, read-only SQL, and PostgreSQL explainability in one command:
 
 ~~~bash
@@ -282,6 +285,8 @@ make typecheck
 make build
 make audit
 make validate-database-role  # Requires initialized PostgreSQL runtime credentials
+make validate-evaluation
+make evaluate  # Requires configured local PostgreSQL and Ollama models
 make validate-few-shot  # Requires the configured PostgreSQL database
 ~~~
 
@@ -315,6 +320,9 @@ txt2sql_adventureworks/
 ├── README.md
 ├── Dockerfile
 ├── docker-compose.yml
+├── eval/
+│   ├── README.md
+│   └── baseline_report.json
 ├── db/
 │   ├── README.md
 │   ├── bootstrap.sql
@@ -338,6 +346,13 @@ txt2sql_adventureworks/
 │   ├── database.py
 │   ├── embeddings.py
 │   ├── enrichment.py
+│   ├── evaluation/
+│   │   ├── __init__.py
+│   │   ├── __main__.py
+│   │   ├── adventureworks_v1.json
+│   │   ├── dataset.py
+│   │   ├── models.py
+│   │   └── runner.py
 │   ├── few_shot/
 │   │   ├── __init__.py
 │   │   ├── __main__.py
@@ -371,6 +386,7 @@ txt2sql_adventureworks/
     ├── test_database_role_integration.py
     ├── test_database_sql_validation.py
     ├── test_enrichment_normalization.py
+    ├── test_evaluation.py
     ├── test_generator_schema_validation.py
     ├── test_guardrails.py
     ├── test_ollama_embeddings_adapter.py

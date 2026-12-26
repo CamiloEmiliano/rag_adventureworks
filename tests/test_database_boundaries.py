@@ -568,12 +568,40 @@ class DatabaseExecutionTests(unittest.TestCase):
         self.assertIn("EXPLAIN (FORMAT JSON)", explain_statement)
         self.assertNotIn("ANALYZE", explain_statement)
         self.assertIn("SELECT COUNT(*)", str(cursor.execute.call_args_list[2].args[0]))
-        self.assertIn("OFFSET %s LIMIT %s", str(cursor.execute.call_args_list[3].args[0]))
-        self.assertEqual(cursor.execute.call_args_list[3].args[1], (25, 2))
+        page_statement = cursor.execute.call_args_list[3]
+        rendered = str(page_statement.args[0])
+        self.assertIn("OFFSET", rendered)
+        self.assertIn("Literal(25)", rendered)
+        self.assertIn("LIMIT", rendered)
+        self.assertIn("Literal(2)", rendered)
+        self.assertEqual(len(page_statement.args), 1)
         self.assertEqual(cursor.fetchone.call_count, 2)
         cursor.fetchmany.assert_called_once_with(2)
         cursor.fetchall.assert_not_called()
         cursor.close.assert_called_once_with()
+        release_connection.assert_called_once_with(connection, discard=False)
+
+    @patch("database.release_db_connection")
+    @patch("database.get_db_connection")
+    def test_execute_query_page_keeps_percent_wildcards_out_of_bound_parameters(
+        self, get_db_connection, release_connection
+    ) -> None:
+        connection = Mock()
+        cursor = Mock()
+        cursor.description = [("name",)]
+        cursor.fetchone.side_effect = [([{"Plan": {}}],), (1,)]
+        cursor.fetchmany.return_value = [("Sales",)]
+        connection.cursor.return_value = cursor
+        get_db_connection.return_value = connection
+
+        result = database.execute_query_page(
+            "SELECT name FROM humanresources.department WHERE name ILIKE '%sales%'"
+        )
+
+        self.assertIsInstance(result, database.DatabaseQueryPage)
+        page_statement = cursor.execute.call_args_list[3]
+        self.assertIn("'%sales%'", str(page_statement.args[0]))
+        self.assertEqual(len(page_statement.args), 1)
         release_connection.assert_called_once_with(connection, discard=False)
 
     @patch("database.release_db_connection")

@@ -31,7 +31,7 @@ docs = [
 
 [tool.setuptools]
 package-dir = { "" = "src" }
-packages = ["adapters", "few_shot", "prompts", "semantic_layer"]
+packages = ["adapters", "evaluation", "few_shot", "prompts", "semantic_layer"]
 py-modules = [
     "api_gateway",
     "async_runtime",
@@ -54,6 +54,7 @@ py-modules = [
 ]
 
 [tool.setuptools.package-data]
+evaluation = ["*.json"]
 few_shot = ["*.json"]
 semantic_layer = ["*.json"]
 
@@ -80,7 +81,7 @@ select = ["E", "F", "I", "B", "UP"]
 "tests/test_generator_schema_validation.py" = ["E501"]
 
 [tool.coverage.run]
-source = ["adapters", "api_gateway", "async_runtime", "database", "embeddings", "enrichment", "few_shot", "generator", "guardrails", "health", "models", "prompts", "protocols", "query_service", "retriever", "retry_policy", "router", "semantic_layer", "settings", "sql_policy", "user_interface"]
+source = ["adapters", "api_gateway", "async_runtime", "database", "embeddings", "enrichment", "evaluation", "few_shot", "generator", "guardrails", "health", "models", "prompts", "protocols", "query_service", "retriever", "retry_policy", "router", "semantic_layer", "settings", "sql_policy", "user_interface"]
 branch = true
 
 [tool.coverage.report]
@@ -92,7 +93,7 @@ skip_covered = false
 [tool.mypy]
 python_version = "3.13"
 mypy_path = "src"
-files = ["src", "tests/test_async_runtime.py", "tests/test_database_role_integration.py", "tests/test_health.py", "tests/test_ollama_embeddings_adapter.py", "tests/test_ollama_model_adapter.py", "tests/test_prompts.py", "tests/test_protocols.py", "tests/test_query_analysis.py", "tests/test_query_service.py", "tests/test_retry_policy.py", "tests/test_sql_policy.py"]
+files = ["src", "tests/test_async_runtime.py", "tests/test_database_role_integration.py", "tests/test_evaluation.py", "tests/test_health.py", "tests/test_ollama_embeddings_adapter.py", "tests/test_ollama_model_adapter.py", "tests/test_prompts.py", "tests/test_protocols.py", "tests/test_query_analysis.py", "tests/test_query_service.py", "tests/test_retry_policy.py", "tests/test_sql_policy.py"]
 no_site_packages = true
 disable_error_code = ["import-untyped"]
 ignore_missing_imports = true
